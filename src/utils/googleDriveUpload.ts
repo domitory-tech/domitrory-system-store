@@ -28,7 +28,7 @@ export const GOOGLE_APPS_SCRIPT_CODE = `/**
  * Google Apps Script Web App for uploading images directly to Google Drive
  * วิธีใช้งาน:
  * 1. เปิด https://script.google.com แล้วสร้างโครงการใหม่ (New project)
- * 2. วางโค้ดนี้ทั้งหมดลงในหน้าต่างโปรเจกต์ แล้วกด "บันทึก" (Save)
+ * 2. ลบโค้ดเดิมออกทั้งหมด แล้ววางโค้ดนี้ลงในหน้าต่าง Code.gs
  * 3. กดปุ่ม "การทำให้ใช้งานได้" (Deploy) -> "การทำให้ใช้งานได้ใหม่" (New deployment)
  * 4. เลือกประเภท (Select type): "เว็บแอป" (Web app)
  * 5. ตั้งค่า "ผู้มีสิทธิ์เข้าถึง" (Who has access): เลือก "ทุกคน" (Anyone)
@@ -44,15 +44,15 @@ function doPost(e) {
     if (data.action === 'delete') {
       var fileIdToDelete = (data.fileId || "").trim();
       if (!fileIdToDelete && data.imageUrl) {
-        var idMatch = data.imageUrl.match(/\/d\/([a-zA-Z0-9_-]+)/) ||
-                      data.imageUrl.match(/[?&]id=([a-zA-Z0-9_-]+)/) ||
-                      data.imageUrl.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
+        var idMatch = data.imageUrl.match(new RegExp('/d/([a-zA-Z0-9_-]+)')) ||
+                      data.imageUrl.match(new RegExp('[?&]id=([a-zA-Z0-9_-]+)')) ||
+                      data.imageUrl.match(new RegExp('/file/d/([a-zA-Z0-9_-]+)'));
         if (idMatch && idMatch[1]) {
           fileIdToDelete = idMatch[1];
         }
       }
 
-      if (fileIdToDelete && /^[a-zA-Z0-9_-]{25,50}$/.test(fileIdToDelete)) {
+      if (fileIdToDelete && fileIdToDelete.length >= 20) {
         try {
           var fileToDelete = DriveApp.getFileById(fileIdToDelete);
           fileToDelete.setTrashed(true);
@@ -75,7 +75,11 @@ function doPost(e) {
       }
     }
 
-    var base64Data = data.base64.replace(/^data:image\\/\\w+;base64,/, "");
+    var base64Data = data.base64 || "";
+    var commaIndex = base64Data.indexOf(',');
+    if (commaIndex !== -1) {
+      base64Data = base64Data.substring(commaIndex + 1);
+    }
     var decoded = Utilities.base64Decode(base64Data);
     var blob = Utilities.newBlob(decoded, data.mimeType || 'image/jpeg', data.filename || 'image.jpg');
     
@@ -83,13 +87,13 @@ function doPost(e) {
     var targetId = (data.folderId || "").trim();
     
     // Extract ID if URL is passed
-    var match = targetId.match(/\\/folders\\/([a-zA-Z0-9_-]+)/) || targetId.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+    var match = targetId.match(new RegExp('/folders/([a-zA-Z0-9_-]+)')) || targetId.match(new RegExp('[?&]id=([a-zA-Z0-9_-]+)'));
     if (match && match[1]) {
       targetId = match[1];
     }
     
     // Try category folderId if valid Drive ID
-    if (targetId && /^[a-zA-Z0-9_-]{25,50}$/.test(targetId)) {
+    if (targetId && targetId.length >= 20) {
       try {
         folder = DriveApp.getFolderById(targetId);
       } catch (err) {
@@ -100,12 +104,12 @@ function doPost(e) {
     // Parent folder resolution
     var mainFolderId = "";
     if (data.folderUrl) {
-      var mainMatch = data.folderUrl.match(/\\/folders\\/([a-zA-Z0-9_-]+)/) || data.folderUrl.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+      var mainMatch = data.folderUrl.match(new RegExp('/folders/([a-zA-Z0-9_-]+)')) || data.folderUrl.match(new RegExp('[?&]id=([a-zA-Z0-9_-]+)'));
       if (mainMatch && mainMatch[1]) mainFolderId = mainMatch[1];
     }
     
     var parentFolder = null;
-    if (mainFolderId && /^[a-zA-Z0-9_-]{25,50}$/.test(mainFolderId)) {
+    if (mainFolderId && mainFolderId.length >= 20) {
       try {
         parentFolder = DriveApp.getFolderById(mainFolderId);
       } catch (err) {}
