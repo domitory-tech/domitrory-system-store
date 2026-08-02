@@ -12,6 +12,8 @@ export interface GoogleDriveUploadOptions {
   folderId?: string;
   folderUrl?: string;
   scriptUrl?: string; // Google Apps Script Web App Deployment URL
+  productCode?: string;
+  productName?: string;
 }
 
 export interface GoogleDriveUploadResult {
@@ -25,22 +27,36 @@ export interface GoogleDriveUploadResult {
 }
 
 export const GOOGLE_APPS_SCRIPT_CODE = `/**
- * Google Apps Script Web App for uploading and deleting images directly on Google Drive
- * วิธีใช้งาน:
- * 1. เปิด https://script.google.com แล้วสร้างโครงการใหม่ (New project)
- * 2. ลบโค้ดเดิมออกทั้งหมด แล้ววางโค้ดนี้ลงในหน้าต่าง Code.gs
- * 3. กดปุ่ม "การทำให้ใช้งานได้" (Deploy) -> "การทำให้ใช้งานได้ใหม่" (New deployment)
- * 4. เลือกประเภท (Select type): "เว็บแอป" (Web app)
- * 5. ตั้งค่า "ผู้มีสิทธิ์เข้าถึง" (Who has access): เลือก "ทุกคน" (Anyone)
- * 6. กด "การทำให้ใช้งานได้" (Deploy) แล้วอนุมัติสิทธิ์ (Grant access)
- * 7. คัดลอก "URL ของเว็บแอป" (Web App URL) นำมาระบุในระบบบริหารจัดการสโตร์หอพัก
+ * =========================================================================
+ * Google Apps Script Web App - ระบบบริหารจัดการสโตร์หอพัก (Store Management API)
+ * API สำหรับ อัปโหลด / ค้นหา / ลบ รูปภาพพัสดุอุปกรณ์ ใน Google Drive
+ * =========================================================================
+ * 
+ * วิธีติดตั้งใน Google Apps Script (ทำเพียงครั้งเดียว):
+ * 1. เปิดเว็บไซต์ https://script.google.com แล้วกด "โครงการใหม่" (New project)
+ * 2. ลบโค้ดเดิมใน Code.gs ออกให้หมด แล้ววางโค้ดชุดนี้ทั้งหมดลงไปแทนที่
+ * 3. กด "บันทึก" (Save / 💾)
+ * 4. กดปุ่ม "การทำให้ใช้งานได้" (Deploy) -> เลือก "การทำให้ใช้งานได้ใหม่" (New deployment)
+ * 5. เลือกประเภท (Select type): เลือก "เว็บแอป" (Web app)
+ * 6. ตั้งค่าการเข้าถึง (Who has access): เลือก "ทุกคน" (Anyone) **สำคัญมาก**
+ * 7. กด "การทำให้ใช้งานได้" (Deploy) แล้วกด "อนุมัติสิทธิ์" (Grant access / Allow)
+ * 8. คัดลอก "URL ของเว็บแอป" (Web App URL) นำมาวางในเมนูตั้งค่าของระบบสโตร์หอพัก
  */
 
 function doPost(e) {
   try {
+    if (!e || !e.postData || !e.postData.contents) {
+      return ContentService.createTextOutput(JSON.stringify({
+        status: "error",
+        message: "No post data received"
+      })).setMimeType(ContentService.MimeType.JSON);
+    }
+
     var data = JSON.parse(e.postData.contents);
 
-    // 🔴 จัดการการลบไฟล์รูปภาพออกจาก Google Drive (รวมถึงไฟล์ในโฟลเดอร์หมวดหมู่)
+    // =========================================================================
+    // 🔴 1. ACTION: DELETE MATERIAL IMAGE FROM GOOGLE DRIVE & CATEGORY FOLDER
+    // =========================================================================
     if (data.action === 'delete') {
       var fileIdToDelete = (data.fileId || "").trim();
       var imageUrl = (data.imageUrl || "").trim();
@@ -50,22 +66,27 @@ function doPost(e) {
       var productName = (data.productName || "").trim();
       var filename = (data.filename || "").trim();
 
-      // 1. สกัด File ID จาก imageUrl หากไม่ได้ระบุ fileId มาโดยตรง
+      // สกัด File ID จาก imageUrl หากไม่ได้ระบุ fileId มาโดยตรง
       if (!fileIdToDelete && imageUrl) {
-        var idMatch = imageUrl.match(new RegExp('/d/([a-zA-Z0-9_-]+)')) ||
-                      imageUrl.match(new RegExp('[?&]id=([a-zA-Z0-9_-]+)')) ||
-                      imageUrl.match(new RegExp('/file/d/([a-zA-Z0-9_-]+)')) ||
-                      imageUrl.match(new RegExp('googleusercontent\\\\.com/d/([a-zA-Z0-9_-]+)')) ||
-                      imageUrl.match(new RegExp('drive\\\\.google\\\\.com/uc\\\\?.*id=([a-zA-Z0-9_-]+)'));
-        if (idMatch && idMatch[1]) {
-          fileIdToDelete = idMatch[1];
+        var idMatches = [
+          imageUrl.match(/\\/d\\/([a-zA-Z0-9_-]+)/),
+          imageUrl.match(/[?&]id=([a-zA-Z0-9_-]+)/),
+          imageUrl.match(/\\/file\\/d\\/([a-zA-Z0-9_-]+)/),
+          imageUrl.match(/googleusercontent\\.com\\/d\\/([a-zA-Z0-9_-]+)/),
+          imageUrl.match(/drive\\.google\\.com\\/uc\\?.*id=([a-zA-Z0-9_-]+)/)
+        ];
+        for (var i = 0; i < idMatches.length; i++) {
+          if (idMatches[i] && idMatches[i][1]) {
+            fileIdToDelete = idMatches[i][1];
+            break;
+          }
         }
       }
 
       var trashedCount = 0;
       var deletedFileIds = [];
 
-      // 2. หากมี File ID ให้ลองลบโดยตรงด้วย DriveApp.getFileById
+      // [ขั้นตอนที่ 1] ลบโดยตรงผ่าน File ID
       if (fileIdToDelete && fileIdToDelete.length >= 20) {
         try {
           var fileToDelete = DriveApp.getFileById(fileIdToDelete);
@@ -73,32 +94,32 @@ function doPost(e) {
           trashedCount++;
           deletedFileIds.push(fileIdToDelete);
         } catch (err) {
-          // หากลบด้วย File ID ไม่ได้ ให้ข้ามไปค้นหาในโฟลเดอร์หมวดหมู่ต่อไป
+          // หากหาตาม ID ตรงๆ ไม่พบ ให้ค้นหาต่อในโฟลเดอร์หมวดหมู่
         }
       }
 
-      // 3. ค้นหาไฟล์ในโฟลเดอร์หมวดหมู่ (Category Folder) หรือโฟลเดอร์ย่อยใน Google Drive
+      // [ขั้นตอนที่ 2] ค้นหาและลบในโฟลเดอร์หมวดหมู่ (Category Folder)
       if (trashedCount === 0) {
         var categoryFolder = null;
 
-        // สกัด folderId จาก targetFolderId หากผู้ใช้ใส่เป็น URL มา
+        // ดึง Folder ID จาก URL หากมีการส่ง URL ของโฟลเดอร์มา
         if (targetFolderId) {
-          var matchF = targetFolderId.match(new RegExp('/folders/([a-zA-Z0-9_-]+)')) || targetFolderId.match(new RegExp('[?&]id=([a-zA-Z0-9_-]+)'));
+          var matchF = targetFolderId.match(/\\/folders\\/([a-zA-Z0-9_-]+)/) || targetFolderId.match(/[?&]id=([a-zA-Z0-9_-]+)/);
           if (matchF && matchF[1]) targetFolderId = matchF[1];
         }
 
-        // ลองหาโฟลเดอร์ตาม ID
+        // ลองค้นหาโฟลเดอร์ตาม Folder ID
         if (targetFolderId && targetFolderId.length >= 20) {
           try {
             categoryFolder = DriveApp.getFolderById(targetFolderId);
           } catch (e) {}
         }
 
-        // ถ้าหาตาม ID ไม่เจอ ลองหาโฟลเดอร์ตามชื่อหมวดหมู่ (categoryName)
+        // ค้นหาโฟลเดอร์ตามชื่อหมวดหมู่ (categoryName) หากค้นตาม ID ไม่เจอ
         if (!categoryFolder && categoryName) {
           var parentFolder = DriveApp.getRootFolder();
           if (data.folderUrl) {
-            var mainMatch = data.folderUrl.match(new RegExp('/folders/([a-zA-Z0-9_-]+)')) || data.folderUrl.match(new RegExp('[?&]id=([a-zA-Z0-9_-]+)'));
+            var mainMatch = data.folderUrl.match(/\\/folders\\/([a-zA-Z0-9_-]+)/) || data.folderUrl.match(/[?&]id=([a-zA-Z0-9_-]+)/);
             if (mainMatch && mainMatch[1]) {
               try { parentFolder = DriveApp.getFolderById(mainMatch[1]); } catch(e){}
             }
@@ -109,17 +130,17 @@ function doPost(e) {
           }
         }
 
-        // ค้นหาไฟล์รูปภาพภายในโฟลเดอร์หมวดหมู่
+        // วนลูปตรวจสอบไฟล์ทั้งหมดในโฟลเดอร์หมวดหมู่
         if (categoryFolder) {
           var files = categoryFolder.getFiles();
           while (files.hasNext()) {
             var f = files.next();
             var fname = f.getName();
             var fid = f.getId();
-            
+
             var isMatch = false;
-            if (filename && fname.indexOf(filename) !== -1) isMatch = true;
             if (productCode && fname.indexOf(productCode) !== -1) isMatch = true;
+            if (filename && fname.indexOf(filename) !== -1) isMatch = true;
             if (productName && fname.indexOf(productName) !== -1) isMatch = true;
             if (fileIdToDelete && fid === fileIdToDelete) isMatch = true;
             if (imageUrl && imageUrl.indexOf(fid) !== -1) isMatch = true;
@@ -132,16 +153,17 @@ function doPost(e) {
           }
         }
 
-        // ค้นหาไฟล์ทั่วทั้ง Drive ตามรหัสพัสดุหรือชื่อไฟล์ หากในหมวดหมู่ยังไม่เจอ
-        if (trashedCount === 0 && (productCode || filename)) {
-          var searchTerm = productCode || filename;
-          var searchFiles = DriveApp.searchFiles("title contains '" + searchTerm.replace(/'/g, "\\\\'") + "' and trashed = false");
-          while (searchFiles.hasNext()) {
-            var sf = searchFiles.next();
-            sf.setTrashed(true);
-            trashedCount++;
-            deletedFileIds.push(sf.getId());
-          }
+        // [ขั้นตอนที่ 3] ค้นหาไฟล์ทั่วทั้ง Drive ตามรหัสพัสดุ (กรณีไฟล์กระจายอยู่นอกหมวดหมู่)
+        if (trashedCount === 0 && productCode) {
+          try {
+            var searchFiles = DriveApp.searchFiles("title contains '" + productCode.replace(/'/g, "\\\\'") + "' and trashed = false");
+            while (searchFiles.hasNext()) {
+              var sf = searchFiles.next();
+              sf.setTrashed(true);
+              trashedCount++;
+              deletedFileIds.push(sf.getId());
+            }
+          } catch (e) {}
         }
       }
 
@@ -150,34 +172,45 @@ function doPost(e) {
           status: "success",
           deletedCount: trashedCount,
           fileIds: deletedFileIds,
-          message: "ย้ายไฟล์รูปภาพออกจาก Google Drive (" + trashedCount + " ไฟล์) เรียบร้อยแล้ว"
+          message: "ลบไฟล์รูปภาพออกจาก Google Drive (" + trashedCount + " ไฟล์) สำเร็จ!"
         })).setMimeType(ContentService.MimeType.JSON);
       } else {
         return ContentService.createTextOutput(JSON.stringify({
           status: "info",
-          message: "ไม่พบไฟล์รูปภาพที่จะลบใน Google Drive หรือไฟล์ถูกลบไปแล้ว"
+          message: "ไม่พบไฟล์รูปภาพพัสดุใน Google Drive หรือไฟล์ถูกลบออกเรียบร้อยแล้ว"
         })).setMimeType(ContentService.MimeType.JSON);
       }
     }
 
+    // =========================================================================
+    // 🟢 2. ACTION: UPLOAD MATERIAL IMAGE TO GOOGLE DRIVE
+    // =========================================================================
     var base64Data = data.base64 || "";
     var commaIndex = base64Data.indexOf(',');
     if (commaIndex !== -1) {
       base64Data = base64Data.substring(commaIndex + 1);
     }
     var decoded = Utilities.base64Decode(base64Data);
-    var blob = Utilities.newBlob(decoded, data.mimeType || 'image/jpeg', data.filename || 'image.jpg');
-    
+
+    // สร้างชื่อไฟล์ที่ระบุรหัสและชื่อพัสดุ เพื่อให้ค้นหาและสั่งลบได้อย่างแม่นยำ
+    var cleanCode = (data.productCode || "").trim();
+    var cleanName = (data.productName || "").trim();
+    var origFilename = (data.filename || "image.jpg").trim();
+    var formattedFilename = origFilename;
+    if (cleanCode) {
+      formattedFilename = "[" + cleanCode + "] " + (cleanName ? cleanName + "_" : "") + origFilename;
+    }
+
+    var blob = Utilities.newBlob(decoded, data.mimeType || 'image/jpeg', formattedFilename);
+
     var folder = null;
     var targetId = (data.folderId || "").trim();
-    
-    // Extract ID if URL is passed
-    var match = targetId.match(new RegExp('/folders/([a-zA-Z0-9_-]+)')) || targetId.match(new RegExp('[?&]id=([a-zA-Z0-9_-]+)'));
+
+    var match = targetId.match(/\\/folders\\/([a-zA-Z0-9_-]+)/) || targetId.match(/[?&]id=([a-zA-Z0-9_-]+)/);
     if (match && match[1]) {
       targetId = match[1];
     }
-    
-    // Try category folderId if valid Drive ID
+
     if (targetId && targetId.length >= 20) {
       try {
         folder = DriveApp.getFolderById(targetId);
@@ -185,14 +218,13 @@ function doPost(e) {
         folder = null;
       }
     }
-    
-    // Parent folder resolution
+
     var mainFolderId = "";
     if (data.folderUrl) {
-      var mainMatch = data.folderUrl.match(new RegExp('/folders/([a-zA-Z0-9_-]+)')) || data.folderUrl.match(new RegExp('[?&]id=([a-zA-Z0-9_-]+)'));
+      var mainMatch = data.folderUrl.match(/\\/folders\\/([a-zA-Z0-9_-]+)/) || data.folderUrl.match(/[?&]id=([a-zA-Z0-9_-]+)/);
       if (mainMatch && mainMatch[1]) mainFolderId = mainMatch[1];
     }
-    
+
     var parentFolder = null;
     if (mainFolderId && mainFolderId.length >= 20) {
       try {
@@ -202,8 +234,8 @@ function doPost(e) {
     if (!parentFolder) {
       parentFolder = DriveApp.getRootFolder();
     }
-    
-    // If no specific category folder, find/create subfolder named by categoryName
+
+    // สร้างหรือเลือกโฟลเดอร์หมวดหมู่ย่อย (Category Subfolder)
     if (!folder && data.categoryName && data.categoryName.trim() !== '') {
       var catName = data.categoryName.trim();
       var subFolders = parentFolder.getFoldersByName(catName);
@@ -213,17 +245,17 @@ function doPost(e) {
         folder = parentFolder.createFolder(catName);
       }
     }
-    
+
     if (!folder) {
       folder = parentFolder;
     }
-    
+
     var file = folder.createFile(blob);
     file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-    
+
     var fileId = file.getId();
     var directUrl = "https://lh3.googleusercontent.com/d/" + fileId;
-    
+
     return ContentService.createTextOutput(JSON.stringify({
       status: "success",
       fileId: fileId,
@@ -232,6 +264,7 @@ function doPost(e) {
       destinationFolder: folder.getName(),
       destinationFolderId: folder.getId()
     })).setMimeType(ContentService.MimeType.JSON);
+
   } catch (error) {
     return ContentService.createTextOutput(JSON.stringify({
       status: "error",
@@ -241,7 +274,7 @@ function doPost(e) {
 }
 
 function doGet(e) {
-  return ContentService.createTextOutput("Google Drive Upload API Active!");
+  return ContentService.createTextOutput("Google Drive Store Management API Active!");
 }
 `;
 
@@ -251,7 +284,7 @@ function doGet(e) {
 export const uploadImageToGoogleDrive = async (
   options: GoogleDriveUploadOptions
 ): Promise<GoogleDriveUploadResult> => {
-  const { file, base64Data, filename, mimeType = 'image/jpeg', categoryName, folderId, folderUrl, scriptUrl } = options;
+  const { file, base64Data, filename, mimeType = 'image/jpeg', categoryName, folderId, folderUrl, scriptUrl, productCode, productName } = options;
 
   if (!scriptUrl || !scriptUrl.trim()) {
     return {
@@ -288,7 +321,9 @@ export const uploadImageToGoogleDrive = async (
       base64: finalBase64,
       categoryName: categoryName || '',
       folderId: targetFolderId,
-      folderUrl: folderUrl
+      folderUrl: folderUrl,
+      productCode: productCode || '',
+      productName: productName || ''
     };
 
     const response = await fetch(scriptUrl.trim(), {

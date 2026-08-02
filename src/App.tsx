@@ -487,12 +487,12 @@ export default function App() {
     setSyncError(null);
     try {
       let driveMsg = '';
-      if (productToDelete && productToDelete.imageUrl) {
+      if (productToDelete) {
         const driveSettings = await getGoogleDriveSettings();
         if (driveSettings.scriptUrl) {
           const selectedCatObj = categories.find(c => c.name === productToDelete.category);
           const deleteRes = await deleteImageFromGoogleDrive({
-            imageUrl: productToDelete.imageUrl,
+            imageUrl: productToDelete.imageUrl || '',
             categoryName: productToDelete.category,
             folderId: selectedCatObj?.folderId,
             productCode: productToDelete.code,
@@ -501,7 +501,7 @@ export default function App() {
             scriptUrl: driveSettings.scriptUrl
           });
           if (deleteRes.success) {
-            driveMsg = ' (ลบรูปภาพพัสดุใน Google Drive เรียบร้อยแล้ว)';
+            driveMsg = ' (ลบไฟล์รูปภาพใน Google Drive สำเร็จ)';
           }
         }
       }

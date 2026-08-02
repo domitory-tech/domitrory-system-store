@@ -78,7 +78,9 @@ export default function Inventory({
             categoryName: editProductCategory,
             folderId: targetFolderId,
             folderUrl: driveSettings.url,
-            scriptUrl: driveSettings.scriptUrl
+            scriptUrl: driveSettings.scriptUrl,
+            productCode: editProductCode,
+            productName: editProductName
           });
 
           setIsUploadingEditImage(false);

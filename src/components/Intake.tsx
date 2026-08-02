@@ -184,7 +184,9 @@ export default function Intake({ products, categories, categoriesData = [], curr
             categoryName: currentCategory,
             folderId: targetFolderId,
             folderUrl: folderUrl,
-            scriptUrl: scriptUrl
+            scriptUrl: scriptUrl,
+            productCode: code,
+            productName: name
           });
 
           setUploadProgress(100);
