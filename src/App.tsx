@@ -490,8 +490,14 @@ export default function App() {
       if (productToDelete && productToDelete.imageUrl) {
         const driveSettings = await getGoogleDriveSettings();
         if (driveSettings.scriptUrl) {
+          const selectedCatObj = categories.find(c => c.name === productToDelete.category);
           const deleteRes = await deleteImageFromGoogleDrive({
             imageUrl: productToDelete.imageUrl,
+            categoryName: productToDelete.category,
+            folderId: selectedCatObj?.folderId,
+            productCode: productToDelete.code,
+            productName: productToDelete.name,
+            folderUrl: driveSettings.url,
             scriptUrl: driveSettings.scriptUrl
           });
           if (deleteRes.success) {
@@ -523,8 +529,14 @@ export default function App() {
       const driveSettings = await getGoogleDriveSettings();
       for (const p of products) {
         if (p.imageUrl && driveSettings.scriptUrl) {
+          const selectedCatObj = categories.find(c => c.name === p.category);
           await deleteImageFromGoogleDrive({
             imageUrl: p.imageUrl,
+            categoryName: p.category,
+            folderId: selectedCatObj?.folderId,
+            productCode: p.code,
+            productName: p.name,
+            folderUrl: driveSettings.url,
             scriptUrl: driveSettings.scriptUrl
           });
         }
