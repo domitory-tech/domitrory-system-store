@@ -39,6 +39,42 @@ export const GOOGLE_APPS_SCRIPT_CODE = `/**
 function doPost(e) {
   try {
     var data = JSON.parse(e.postData.contents);
+
+    // 🔴 จัดการการลบไฟล์รูปภาพออกจาก Google Drive
+    if (data.action === 'delete') {
+      var fileIdToDelete = (data.fileId || "").trim();
+      if (!fileIdToDelete && data.imageUrl) {
+        var idMatch = data.imageUrl.match(/\/d\/([a-zA-Z0-9_-]+)/) ||
+                      data.imageUrl.match(/[?&]id=([a-zA-Z0-9_-]+)/) ||
+                      data.imageUrl.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
+        if (idMatch && idMatch[1]) {
+          fileIdToDelete = idMatch[1];
+        }
+      }
+
+      if (fileIdToDelete && /^[a-zA-Z0-9_-]{25,50}$/.test(fileIdToDelete)) {
+        try {
+          var fileToDelete = DriveApp.getFileById(fileIdToDelete);
+          fileToDelete.setTrashed(true);
+          return ContentService.createTextOutput(JSON.stringify({
+            status: "success",
+            fileId: fileIdToDelete,
+            message: "ย้ายไฟล์รูปภาพลงถังขยะใน Google Drive สำเร็จ"
+          })).setMimeType(ContentService.MimeType.JSON);
+        } catch (err) {
+          return ContentService.createTextOutput(JSON.stringify({
+            status: "error",
+            message: "ไม่สามารถลบไฟล์จาก Google Drive ได้: " + err.toString()
+          })).setMimeType(ContentService.MimeType.JSON);
+        }
+      } else {
+        return ContentService.createTextOutput(JSON.stringify({
+          status: "info",
+          message: "ไม่พบรหัสไฟล์ Google Drive ที่ถูกต้อง"
+        })).setMimeType(ContentService.MimeType.JSON);
+      }
+    }
+
     var base64Data = data.base64.replace(/^data:image\\/\\w+;base64,/, "");
     var decoded = Utilities.base64Decode(base64Data);
     var blob = Utilities.newBlob(decoded, data.mimeType || 'image/jpeg', data.filename || 'image.jpg');
@@ -199,6 +235,78 @@ export const uploadImageToGoogleDrive = async (
     return {
       success: false,
       message: 'ไม่สามารถส่งไฟล์ไปที่ Google Apps Script Web App ได้: ' + (err.message || String(err))
+    };
+  }
+};
+
+export interface GoogleDriveDeleteOptions {
+  fileId?: string;
+  imageUrl?: string;
+  scriptUrl?: string;
+}
+
+/**
+ * Delete image file from Google Drive via Google Apps Script Web App
+ */
+export const deleteImageFromGoogleDrive = async (
+  options: GoogleDriveDeleteOptions
+): Promise<{ success: boolean; message: string }> => {
+  const { fileId, imageUrl, scriptUrl } = options;
+
+  if (!scriptUrl || !scriptUrl.trim()) {
+    return {
+      success: false,
+      message: 'ยังไม่ได้ระบุ Google Apps Script Web App URL ในเมนูตั้งค่า'
+    };
+  }
+
+  if (!fileId && !imageUrl) {
+    return {
+      success: false,
+      message: 'ไม่มีข้อมูลรหัสไฟล์หรือ URL รูปภาพสำหรับลบ'
+    };
+  }
+
+  // If imageUrl is local base64 or external placeholder, no need to call Apps Script
+  if (imageUrl && !imageUrl.includes('googleusercontent.com') && !imageUrl.includes('drive.google.com')) {
+    return {
+      success: true,
+      message: 'รูปภาพไม่อยู่บน Google Drive (ใช้รูปภาพท้องถิ่นหรือลิงก์ภายนอก)'
+    };
+  }
+
+  try {
+    const payload = {
+      action: 'delete',
+      fileId: fileId || '',
+      imageUrl: imageUrl || ''
+    };
+
+    const response = await fetch(scriptUrl.trim(), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8'
+      },
+      body: JSON.stringify(payload)
+    });
+
+    const result = await response.json();
+    if (result.status === 'success') {
+      return {
+        success: true,
+        message: result.message || 'ลบรูปภาพใน Google Drive เรียบร้อยแล้ว'
+      };
+    } else {
+      return {
+        success: false,
+        message: result.message || 'ไม่สามารถลบรูปภาพใน Google Drive ได้'
+      };
+    }
+  } catch (err: any) {
+    console.error('Google Drive Delete Error:', err);
+    return {
+      success: false,
+      message: 'ไม่สามารถติดต่อ Google Apps Script เพื่อสั่งลบไฟล์ได้: ' + (err.message || String(err))
     };
   }
 };

@@ -27,9 +27,11 @@ import {
   deleteUserFromDb,
   saveCategory,
   deleteCategoryFromDb,
+  getGoogleDriveSettings,
   db,
   logDatabaseAction
 } from './utils/firebase';
+import { deleteImageFromGoogleDrive } from './utils/googleDriveUpload';
 import { doc, deleteDoc, onSnapshot, collection } from 'firebase/firestore';
 
 export default function App() {
@@ -479,13 +481,28 @@ export default function App() {
 
   // ลบพัสดุออกจากระบบ
   const handleDeleteProduct = async (code: string) => {
+    const productToDelete = products.find((p) => p.code === code);
     setProducts((prev) => prev.filter((p) => p.code !== code));
     setIsSyncing(true);
     setSyncError(null);
     try {
+      let driveMsg = '';
+      if (productToDelete && productToDelete.imageUrl) {
+        const driveSettings = await getGoogleDriveSettings();
+        if (driveSettings.scriptUrl) {
+          const deleteRes = await deleteImageFromGoogleDrive({
+            imageUrl: productToDelete.imageUrl,
+            scriptUrl: driveSettings.scriptUrl
+          });
+          if (deleteRes.success) {
+            driveMsg = ' (ลบรูปภาพพัสดุใน Google Drive เรียบร้อยแล้ว)';
+          }
+        }
+      }
+
       await deleteProductFromDb(code);
-      setSyncSuccessMessage('ลบข้อมูลพัสดุใน Firebase สำเร็จ!');
-      setTimeout(() => setSyncSuccessMessage(''), 3000);
+      setSyncSuccessMessage(`ลบข้อมูลพัสดุ ${code} ออกจากคลังสำเร็จ!${driveMsg}`);
+      setTimeout(() => setSyncSuccessMessage(''), 4000);
     } catch (err: any) {
       setSyncError('เกิดข้อผิดพลาดในการลบข้อมูล: ' + err.message);
     } finally {
@@ -503,7 +520,14 @@ export default function App() {
     setIsSyncing(true);
     setSyncError(null);
     try {
+      const driveSettings = await getGoogleDriveSettings();
       for (const p of products) {
+        if (p.imageUrl && driveSettings.scriptUrl) {
+          await deleteImageFromGoogleDrive({
+            imageUrl: p.imageUrl,
+            scriptUrl: driveSettings.scriptUrl
+          });
+        }
         await deleteProductFromDb(p.code);
       }
       for (const t of transactions) {
@@ -512,7 +536,7 @@ export default function App() {
       setProducts([]);
       setTransactions([]);
       setIsResetModalOpen(false);
-      setSyncSuccessMessage('ล้างรายการพัสดุ (products) และประวัติเคลื่อนไหว (transactions) ใน Firebase สำเร็จ! (รักษาตาราง settings, users และ categories ไว้ตามเดิม)');
+      setSyncSuccessMessage('ล้างรายการพัสดุ (products), รูปภาพใน Google Drive และประวัติเคลื่อนไหว (transactions) ในระบบสำเร็จ!');
       setTimeout(() => setSyncSuccessMessage(''), 4000);
     } catch (err: any) {
       setSyncError('เกิดข้อผิดพลาดในการล้างข้อมูล: ' + err.message);

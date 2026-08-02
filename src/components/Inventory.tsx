@@ -724,14 +724,20 @@ export default function Inventory({
             </div>
 
             <div className="p-6 space-y-4">
-              <div className="bg-slate-50 p-4 rounded-xl border border-slate-100">
+              <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 space-y-1">
                 <p className="text-xs text-slate-400 font-semibold uppercase">รายการที่จะลบ</p>
-                <p className="text-sm font-bold text-slate-800 mt-1">{deleteProduct.code} - {deleteProduct.name}</p>
-                <p className="text-xs text-slate-500 mt-1">หมวดหมู่: {deleteProduct.category} | คงเหลือ: {deleteProduct.quantity} {deleteProduct.unit}</p>
+                <p className="text-sm font-bold text-slate-800">{deleteProduct.code} - {deleteProduct.name}</p>
+                <p className="text-xs text-slate-500">หมวดหมู่: {deleteProduct.category} | คงเหลือ: {deleteProduct.quantity} {deleteProduct.unit}</p>
+                {deleteProduct.imageUrl && (
+                  <div className="pt-2 flex items-center gap-1.5 text-xs text-indigo-700 font-medium">
+                    <Trash2 className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
+                    <span>ระบบจะส่งคำสั่งสั่งลบไฟล์รูปภาพพัสดุใน Google Drive ออกโดยอัตโนมัติ</span>
+                  </div>
+                )}
               </div>
 
               <p className="text-sm text-slate-600 leading-relaxed">
-                คุณแน่ใจหรือไม่ว่าต้องการลบพัสดุนี้ออกจากระบบทะเบียนสโตร์หอพัก? ข้อมูลสต็อกคงเหลือทั้งหมดจะถูกนำออกด้วย
+                คุณแน่ใจหรือไม่ว่าต้องการลบพัสดุนี้ออกจากระบบทะเบียนสโตร์หอพัก? ข้อมูลสต็อกคงเหลือและไฟล์รูปภาพใน Google Drive (ถ้ามี) จะถูกลบออกด้วย
               </p>
 
               {/* Buttons */}
