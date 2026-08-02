@@ -70,7 +70,10 @@ export default function Intake({ products, categories, categoriesData = [], curr
   const [uploadStatusMsg, setUploadStatusMsg] = useState<{
     type: 'uploading' | 'success' | 'error';
     text: string;
+    categoryName?: string;
     folderId?: string;
+    folderName?: string;
+    driveUrl?: string;
   } | null>(null);
 
   const [isExisting, setIsExisting] = useState(false);
@@ -125,8 +128,17 @@ export default function Intake({ products, categories, categoriesData = [], curr
     }
   };
 
+  // Handle category change and auto re-upload image if imageFile exists
+  const handleCategoryChange = (newCategory: string) => {
+    setCategory(newCategory);
+    if (imageFile) {
+      handleFileChange(imageFile, newCategory);
+    }
+  };
+
   // จัดการอัปโหลดไฟล์ภาพไปยัง Google Drive
-  const handleFileChange = async (file: File) => {
+  const handleFileChange = async (file: File, overrideCategory?: string) => {
+    const currentCategory = overrideCategory !== undefined ? overrideCategory : category;
     if (!file.type.startsWith('image/')) {
       alert('กรุณาเลือกเฉพาะไฟล์รูปภาพเท่านั้น (.jpg, .png, .jpeg)');
       return;
@@ -136,7 +148,7 @@ export default function Intake({ products, categories, categoriesData = [], curr
     setIsUploadingImage(true);
     setUploadProgress(20);
 
-    const selectedCatObj = categoriesData.find(c => c.name === category);
+    const selectedCatObj = categoriesData.find(c => c.name === currentCategory);
     const targetFolderId = selectedCatObj?.folderId;
 
     // Fetch Google Drive Settings from Firestore
@@ -147,9 +159,11 @@ export default function Intake({ products, categories, categoriesData = [], curr
     setUploadStatusMsg({
       type: 'uploading',
       text: scriptUrl
-        ? `กำลังส่งไฟล์ "${file.name}" อัปโหลดไปที่ Google Drive...`
+        ? `กำลังส่งไฟล์ "${file.name}" อัปโหลดไปที่ Google Drive (หมวดหมู่: ${currentCategory || 'ยังไม่ได้เลือก'})...`
         : `กำลังประมวลผลไฟล์ภาพ "${file.name}"...`,
-      folderId: targetFolderId
+      categoryName: currentCategory,
+      folderId: targetFolderId,
+      folderName: selectedCatObj?.name || currentCategory
     });
 
     const reader = new FileReader();
@@ -167,6 +181,7 @@ export default function Intake({ products, categories, categoriesData = [], curr
             file,
             base64Data: base64,
             filename: file.name,
+            categoryName: currentCategory,
             folderId: targetFolderId,
             folderUrl: folderUrl,
             scriptUrl: scriptUrl
@@ -180,13 +195,17 @@ export default function Intake({ products, categories, categoriesData = [], curr
             setImageBase64(driveResult.url);
             setUploadStatusMsg({
               type: 'success',
-              text: `ส่งไฟล์ "${file.name}" ไปวางใน Google Drive สำเร็จ! (${driveResult.url})`,
-              folderId: targetFolderId
+              text: `ส่งไฟล์ "${file.name}" ไปวางใน Google Drive สำเร็จ!`,
+              categoryName: currentCategory,
+              folderId: driveResult.destinationFolderId || targetFolderId,
+              folderName: driveResult.destinationFolder || currentCategory,
+              driveUrl: driveResult.driveUrl || driveResult.url
             });
           } else {
             setUploadStatusMsg({
               type: 'error',
               text: `ไม่สามารถอัปโหลดลง Google Drive ได้ (${driveResult.message}) - บันทึกภาพลงฐานข้อมูลชั่วคราว`,
+              categoryName: currentCategory,
               folderId: targetFolderId
             });
           }
@@ -196,6 +215,7 @@ export default function Intake({ products, categories, categoriesData = [], curr
           setUploadStatusMsg({
             type: 'error',
             text: `เกิดข้อผิดพลาดในการอัปโหลดไป Google Drive: ${err.message || String(err)} - ใช้รูปภาพแบบโลคัล`,
+            categoryName: currentCategory,
             folderId: targetFolderId
           });
         }
@@ -204,7 +224,8 @@ export default function Intake({ products, categories, categoriesData = [], curr
         setIsUploadingImage(false);
         setUploadStatusMsg({
           type: 'success',
-          text: `ประมวลผลรูปภาพพัสดุ "${file.name}" เรียบร้อยแล้ว! (หมายเหตุ: หากต้องการให้ไฟล์ภาพส่งขึ้น Google Drive โดยตรง กรุณาระบุ Google Apps Script Web App URL ในเมนู "ตั้งค่า")`,
+          text: `ประมวลผลรูปภาพพัสดุ "${file.name}" เรียบร้อยแล้ว!`,
+          categoryName: currentCategory,
           folderId: targetFolderId
         });
       }
@@ -398,7 +419,7 @@ export default function Intake({ products, categories, categoriesData = [], curr
                   required
                   disabled={isExisting}
                   value={category}
-                  onChange={(e) => setCategory(e.target.value)}
+                  onChange={(e) => handleCategoryChange(e.target.value)}
                   className="block w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all text-sm disabled:opacity-75 disabled:text-slate-500 cursor-pointer"
                 >
                   <option value="" disabled>เลือกหมวดหมู่...</option>
@@ -584,6 +605,78 @@ export default function Intake({ products, categories, categoriesData = [], curr
                   </div>
                 )}
               </div>
+
+              {/* Upload Status & Destination Card */}
+              {uploadStatusMsg && (
+                <div className={`p-4 rounded-xl border text-xs space-y-2.5 font-sans transition-all ${
+                  uploadStatusMsg.type === 'uploading'
+                    ? 'bg-indigo-50/90 border-indigo-200 text-indigo-900'
+                    : uploadStatusMsg.type === 'success'
+                    ? 'bg-emerald-50/90 border-emerald-200 text-emerald-900'
+                    : 'bg-amber-50/90 border-amber-200 text-amber-900'
+                }`}>
+                  <div className="flex items-center justify-between gap-2 border-b border-black/5 pb-2">
+                    <div className="flex items-center gap-2 font-bold text-sm">
+                      {uploadStatusMsg.type === 'uploading' && <UploadCloud className="h-4 w-4 text-indigo-600 animate-bounce shrink-0" />}
+                      {uploadStatusMsg.type === 'success' && <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />}
+                      {uploadStatusMsg.type === 'error' && <AlertCircle className="h-4 w-4 text-amber-600 shrink-0" />}
+                      <span>
+                        {uploadStatusMsg.type === 'uploading' && 'กำลังส่งไฟล์ไปยัง Google Drive...'}
+                        {uploadStatusMsg.type === 'success' && 'สถานะการอัปโหลด: สำเร็จแล้ว (Google Drive Connected)'}
+                        {uploadStatusMsg.type === 'error' && 'สถานะการอัปโหลด: บันทึกรูปแบบโลคัล'}
+                      </span>
+                    </div>
+
+                    {imageFile && !isUploadingImage && (
+                      <button
+                        type="button"
+                        onClick={() => handleFileChange(imageFile)}
+                        className="px-2.5 py-1 bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 font-bold text-[11px] rounded-lg shadow-2xs transition-all cursor-pointer flex items-center gap-1 shrink-0"
+                      >
+                        <UploadCloud className="h-3 w-3 text-indigo-600" />
+                        <span>ส่งไฟล์เข้าโฟลเดอร์หมวดหมู่นี้อีกครั้ง</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <p className="font-medium text-slate-700">{uploadStatusMsg.text}</p>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-0.5 text-[11px]">
+                    <div className="p-2.5 bg-white/80 rounded-lg border border-slate-200/60 flex items-center gap-2">
+                      <Folder className="h-4 w-4 text-indigo-600 shrink-0" />
+                      <div>
+                        <span className="text-slate-400 block text-[10px]">หมวดหมู่อุปกรณ์เป้าหมาย:</span>
+                        <span className="font-bold text-slate-800">{uploadStatusMsg.categoryName || category || 'ไม่ได้ระบุ'}</span>
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 bg-white/80 rounded-lg border border-slate-200/60 flex items-center gap-2">
+                      <ExternalLink className="h-4 w-4 text-emerald-600 shrink-0" />
+                      <div>
+                        <span className="text-slate-400 block text-[10px]">โฟลเดอร์จุดหมาย Google Drive:</span>
+                        <span className="font-bold text-slate-800 truncate block max-w-[180px]">
+                          {uploadStatusMsg.folderName || uploadStatusMsg.folderId || 'โฟลเดอร์ Google Drive'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {uploadStatusMsg.driveUrl && (
+                    <div className="pt-1 flex justify-end">
+                      <a
+                        href={uploadStatusMsg.driveUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg text-xs shadow-xs transition-colors cursor-pointer"
+                      >
+                        <Folder className="h-3.5 w-3.5" />
+                        <span>เปิดดูไฟล์ภาพใน Google Drive</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Notes/Remarks */}

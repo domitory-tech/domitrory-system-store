@@ -59,7 +59,7 @@ export default function Inventory({
     }
 
     setIsUploadingEditImage(true);
-    setEditUploadStatus('กำลังประมวลผลและส่งไฟล์ภาพ...');
+    setEditUploadStatus(`กำลังประมวลผลและส่งไฟล์ภาพไปยัง Google Drive (หมวดหมู่: ${editProductCategory})...`);
 
     const selectedCatObj = categoriesData.find(c => c.name === editProductCategory);
     const targetFolderId = selectedCatObj?.folderId;
@@ -75,6 +75,7 @@ export default function Inventory({
             file,
             base64Data: base64,
             filename: file.name,
+            categoryName: editProductCategory,
             folderId: targetFolderId,
             folderUrl: driveSettings.url,
             scriptUrl: driveSettings.scriptUrl
@@ -83,7 +84,8 @@ export default function Inventory({
           setIsUploadingEditImage(false);
           if (driveResult.success && driveResult.url) {
             setEditProductImageUrl(driveResult.url);
-            setEditUploadStatus('อัปโหลดไฟล์ไปที่ Google Drive สำเร็จ!');
+            const destName = driveResult.destinationFolder || selectedCatObj?.name || editProductCategory;
+            setEditUploadStatus(`อัปโหลดไฟล์ไปที่ Google Drive สำเร็จ! 📍 จุดหมาย: โฟลเดอร์ "${destName}"`);
           } else {
             setEditProductImageUrl(base64);
             setEditUploadStatus(`ใช้รูปภาพในระบบ (${driveResult.message})`);

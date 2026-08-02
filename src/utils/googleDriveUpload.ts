@@ -8,6 +8,7 @@ export interface GoogleDriveUploadOptions {
   base64Data?: string;
   filename: string;
   mimeType?: string;
+  categoryName?: string;
   folderId?: string;
   folderUrl?: string;
   scriptUrl?: string; // Google Apps Script Web App Deployment URL
@@ -18,6 +19,8 @@ export interface GoogleDriveUploadResult {
   fileId?: string;
   url?: string;
   driveUrl?: string;
+  destinationFolder?: string;
+  destinationFolderId?: string;
   message: string;
 }
 
@@ -40,11 +43,54 @@ function doPost(e) {
     var decoded = Utilities.base64Decode(base64Data);
     var blob = Utilities.newBlob(decoded, data.mimeType || 'image/jpeg', data.filename || 'image.jpg');
     
-    var folder;
-    if (data.folderId && data.folderId.trim() !== '') {
-      folder = DriveApp.getFolderById(data.folderId.trim());
-    } else {
-      folder = DriveApp.getRootFolder();
+    var folder = null;
+    var targetId = (data.folderId || "").trim();
+    
+    // Extract ID if URL is passed
+    var match = targetId.match(/\\/folders\\/([a-zA-Z0-9_-]+)/) || targetId.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+    if (match && match[1]) {
+      targetId = match[1];
+    }
+    
+    // Try category folderId if valid Drive ID
+    if (targetId && /^[a-zA-Z0-9_-]{25,50}$/.test(targetId)) {
+      try {
+        folder = DriveApp.getFolderById(targetId);
+      } catch (err) {
+        folder = null;
+      }
+    }
+    
+    // Parent folder resolution
+    var mainFolderId = "";
+    if (data.folderUrl) {
+      var mainMatch = data.folderUrl.match(/\\/folders\\/([a-zA-Z0-9_-]+)/) || data.folderUrl.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+      if (mainMatch && mainMatch[1]) mainFolderId = mainMatch[1];
+    }
+    
+    var parentFolder = null;
+    if (mainFolderId && /^[a-zA-Z0-9_-]{25,50}$/.test(mainFolderId)) {
+      try {
+        parentFolder = DriveApp.getFolderById(mainFolderId);
+      } catch (err) {}
+    }
+    if (!parentFolder) {
+      parentFolder = DriveApp.getRootFolder();
+    }
+    
+    // If no specific category folder, find/create subfolder named by categoryName
+    if (!folder && data.categoryName && data.categoryName.trim() !== '') {
+      var catName = data.categoryName.trim();
+      var subFolders = parentFolder.getFoldersByName(catName);
+      if (subFolders.hasNext()) {
+        folder = subFolders.next();
+      } else {
+        folder = parentFolder.createFolder(catName);
+      }
+    }
+    
+    if (!folder) {
+      folder = parentFolder;
     }
     
     var file = folder.createFile(blob);
@@ -57,7 +103,9 @@ function doPost(e) {
       status: "success",
       fileId: fileId,
       url: directUrl,
-      driveUrl: file.getUrl()
+      driveUrl: file.getUrl(),
+      destinationFolder: folder.getName(),
+      destinationFolderId: folder.getId()
     })).setMimeType(ContentService.MimeType.JSON);
   } catch (error) {
     return ContentService.createTextOutput(JSON.stringify({
@@ -78,7 +126,7 @@ function doGet(e) {
 export const uploadImageToGoogleDrive = async (
   options: GoogleDriveUploadOptions
 ): Promise<GoogleDriveUploadResult> => {
-  const { file, base64Data, filename, mimeType = 'image/jpeg', folderId, folderUrl, scriptUrl } = options;
+  const { file, base64Data, filename, mimeType = 'image/jpeg', categoryName, folderId, folderUrl, scriptUrl } = options;
 
   if (!scriptUrl || !scriptUrl.trim()) {
     return {
@@ -113,7 +161,9 @@ export const uploadImageToGoogleDrive = async (
       filename,
       mimeType: file?.type || mimeType,
       base64: finalBase64,
-      folderId: targetFolderId
+      categoryName: categoryName || '',
+      folderId: targetFolderId,
+      folderUrl: folderUrl
     };
 
     const response = await fetch(scriptUrl.trim(), {
@@ -134,6 +184,8 @@ export const uploadImageToGoogleDrive = async (
         fileId,
         url: directUrl,
         driveUrl: result.driveUrl || (fileId ? `https://drive.google.com/file/d/${fileId}/view` : undefined),
+        destinationFolder: result.destinationFolder || '',
+        destinationFolderId: result.destinationFolderId || '',
         message: 'อัปโหลดรูปภาพไปยัง Google Drive เรียบร้อยแล้ว!'
       };
     } else {
