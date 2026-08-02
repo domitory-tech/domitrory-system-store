@@ -6,6 +6,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Download, UploadCloud, Search, Check, AlertCircle, FileText, Image as ImageIcon, Folder, ExternalLink, Link2, CheckCircle2, Info } from 'lucide-react';
 import { Product, User, Category } from '../types';
+import { uploadImageToGoogleDrive } from '../utils/googleDriveUpload';
+import { getGoogleDriveSettings } from '../utils/firebase';
 
 interface IntakeProps {
   products: Product[];
@@ -123,8 +125,8 @@ export default function Intake({ products, categories, categoriesData = [], curr
     }
   };
 
-  // จัดการอัปโหลดไฟล์ภาพไปยัง Google Drive Folder ID
-  const handleFileChange = (file: File) => {
+  // จัดการอัปโหลดไฟล์ภาพไปยัง Google Drive
+  const handleFileChange = async (file: File) => {
     if (!file.type.startsWith('image/')) {
       alert('กรุณาเลือกเฉพาะไฟล์รูปภาพเท่านั้น (.jpg, .png, .jpeg)');
       return;
@@ -137,36 +139,75 @@ export default function Intake({ products, categories, categoriesData = [], curr
     const selectedCatObj = categoriesData.find(c => c.name === category);
     const targetFolderId = selectedCatObj?.folderId;
 
+    // Fetch Google Drive Settings from Firestore
+    const driveSettings = await getGoogleDriveSettings();
+    const folderUrl = driveSettings.url;
+    const scriptUrl = driveSettings.scriptUrl;
+
     setUploadStatusMsg({
       type: 'uploading',
-      text: targetFolderId 
-        ? `กำลังส่งไฟล์ "${file.name}" ไปยัง Google Drive Folder ID: ${targetFolderId}...` 
-        : `กำลังอัปโหลดรูปภาพ "${file.name}"...`,
+      text: scriptUrl
+        ? `กำลังส่งไฟล์ "${file.name}" อัปโหลดไปที่ Google Drive...`
+        : `กำลังประมวลผลไฟล์ภาพ "${file.name}"...`,
       folderId: targetFolderId
     });
 
     const reader = new FileReader();
 
-    // Progress step animation
-    const progressTimer = setTimeout(() => {
-      setUploadProgress(70);
-    }, 250);
+    reader.onloadend = async () => {
+      const base64 = reader.result as string;
+      setImagePreview(base64);
+      setImageBase64(base64);
+      setUploadProgress(60);
 
-    reader.onloadend = () => {
-      setTimeout(() => {
-        setImagePreview(reader.result as string);
-        setImageBase64(reader.result as string);
-        setIsUploadingImage(false);
+      // Attempt Google Drive upload if scriptUrl is available
+      if (scriptUrl) {
+        try {
+          const driveResult = await uploadImageToGoogleDrive({
+            file,
+            base64Data: base64,
+            filename: file.name,
+            folderId: targetFolderId,
+            folderUrl: folderUrl,
+            scriptUrl: scriptUrl
+          });
+
+          setUploadProgress(100);
+          setIsUploadingImage(false);
+
+          if (driveResult.success && driveResult.url) {
+            setImagePreview(driveResult.url);
+            setImageBase64(driveResult.url);
+            setUploadStatusMsg({
+              type: 'success',
+              text: `ส่งไฟล์ "${file.name}" ไปวางใน Google Drive สำเร็จ! (${driveResult.url})`,
+              folderId: targetFolderId
+            });
+          } else {
+            setUploadStatusMsg({
+              type: 'error',
+              text: `ไม่สามารถอัปโหลดลง Google Drive ได้ (${driveResult.message}) - บันทึกภาพลงฐานข้อมูลชั่วคราว`,
+              folderId: targetFolderId
+            });
+          }
+        } catch (err: any) {
+          setUploadProgress(100);
+          setIsUploadingImage(false);
+          setUploadStatusMsg({
+            type: 'error',
+            text: `เกิดข้อผิดพลาดในการอัปโหลดไป Google Drive: ${err.message || String(err)} - ใช้รูปภาพแบบโลคัล`,
+            folderId: targetFolderId
+          });
+        }
+      } else {
         setUploadProgress(100);
-
+        setIsUploadingImage(false);
         setUploadStatusMsg({
           type: 'success',
-          text: targetFolderId
-            ? `อัปโหลดรูปภาพ "${file.name}" ไปยัง Google Drive โฟลเดอร์ (${targetFolderId}) เรียบร้อยแล้ว!`
-            : `อัปโหลดรูปภาพพัสดุ "${file.name}" เรียบร้อยแล้ว!`,
+          text: `ประมวลผลรูปภาพพัสดุ "${file.name}" เรียบร้อยแล้ว! (หมายเหตุ: หากต้องการให้ไฟล์ภาพส่งขึ้น Google Drive โดยตรง กรุณาระบุ Google Apps Script Web App URL ในเมนู "ตั้งค่า")`,
           folderId: targetFolderId
         });
-      }, 500);
+      }
     };
 
     reader.readAsDataURL(file);

@@ -1,0 +1,152 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+export interface GoogleDriveUploadOptions {
+  file?: File;
+  base64Data?: string;
+  filename: string;
+  mimeType?: string;
+  folderId?: string;
+  folderUrl?: string;
+  scriptUrl?: string; // Google Apps Script Web App Deployment URL
+}
+
+export interface GoogleDriveUploadResult {
+  success: boolean;
+  fileId?: string;
+  url?: string;
+  driveUrl?: string;
+  message: string;
+}
+
+export const GOOGLE_APPS_SCRIPT_CODE = `/**
+ * Google Apps Script Web App for uploading images directly to Google Drive
+ * วิธีใช้งาน:
+ * 1. เปิด https://script.google.com แล้วสร้างโครงการใหม่ (New project)
+ * 2. วางโค้ดนี้ทั้งหมดลงในหน้าต่างโปรเจกต์ แล้วกด "บันทึก" (Save)
+ * 3. กดปุ่ม "การทำให้ใช้งานได้" (Deploy) -> "การทำให้ใช้งานได้ใหม่" (New deployment)
+ * 4. เลือกประเภท (Select type): "เว็บแอป" (Web app)
+ * 5. ตั้งค่า "ผู้มีสิทธิ์เข้าถึง" (Who has access): เลือก "ทุกคน" (Anyone)
+ * 6. กด "การทำให้ใช้งานได้" (Deploy) แล้วอนุมัติสิทธิ์ (Grant access)
+ * 7. คัดลอก "URL ของเว็บแอป" (Web App URL) นำมาระบุในระบบบริหารจัดการสโตร์หอพัก
+ */
+
+function doPost(e) {
+  try {
+    var data = JSON.parse(e.postData.contents);
+    var base64Data = data.base64.replace(/^data:image\\/\\w+;base64,/, "");
+    var decoded = Utilities.base64Decode(base64Data);
+    var blob = Utilities.newBlob(decoded, data.mimeType || 'image/jpeg', data.filename || 'image.jpg');
+    
+    var folder;
+    if (data.folderId && data.folderId.trim() !== '') {
+      folder = DriveApp.getFolderById(data.folderId.trim());
+    } else {
+      folder = DriveApp.getRootFolder();
+    }
+    
+    var file = folder.createFile(blob);
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    
+    var fileId = file.getId();
+    var directUrl = "https://lh3.googleusercontent.com/d/" + fileId;
+    
+    return ContentService.createTextOutput(JSON.stringify({
+      status: "success",
+      fileId: fileId,
+      url: directUrl,
+      driveUrl: file.getUrl()
+    })).setMimeType(ContentService.MimeType.JSON);
+  } catch (error) {
+    return ContentService.createTextOutput(JSON.stringify({
+      status: "error",
+      message: error.toString()
+    })).setMimeType(ContentService.MimeType.JSON);
+  }
+}
+
+function doGet(e) {
+  return ContentService.createTextOutput("Google Drive Upload API Active!");
+}
+`;
+
+/**
+ * Upload image file to Google Drive via Google Apps Script Web App
+ */
+export const uploadImageToGoogleDrive = async (
+  options: GoogleDriveUploadOptions
+): Promise<GoogleDriveUploadResult> => {
+  const { file, base64Data, filename, mimeType = 'image/jpeg', folderId, folderUrl, scriptUrl } = options;
+
+  if (!scriptUrl || !scriptUrl.trim()) {
+    return {
+      success: false,
+      message: 'ยังไม่ได้ระบุ Google Apps Script Web App URL สำหรับสิทธิ์ส่งไฟล์ไปเก็บใน Google Drive'
+    };
+  }
+
+  try {
+    let finalBase64 = base64Data || '';
+    if (file && !finalBase64) {
+      finalBase64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    // Extract target folder ID
+    let targetFolderId = folderId || '';
+    if (!targetFolderId && folderUrl) {
+      const match = folderUrl.match(/\/folders\/([a-zA-Z0-9_-]+)/) || folderUrl.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+      if (match && match[1]) {
+        targetFolderId = match[1];
+      } else if (/^[a-zA-Z0-9_-]{25,50}$/.test(folderUrl.trim())) {
+        targetFolderId = folderUrl.trim();
+      }
+    }
+
+    const payload = {
+      filename,
+      mimeType: file?.type || mimeType,
+      base64: finalBase64,
+      folderId: targetFolderId
+    };
+
+    const response = await fetch(scriptUrl.trim(), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8'
+      },
+      body: JSON.stringify(payload)
+    });
+
+    const result = await response.json();
+
+    if (result.status === 'success' || result.fileId || result.url) {
+      const fileId = result.fileId || '';
+      const directUrl = result.url || `https://lh3.googleusercontent.com/d/${fileId}`;
+      return {
+        success: true,
+        fileId,
+        url: directUrl,
+        driveUrl: result.driveUrl || (fileId ? `https://drive.google.com/file/d/${fileId}/view` : undefined),
+        message: 'อัปโหลดรูปภาพไปยัง Google Drive เรียบร้อยแล้ว!'
+      };
+    } else {
+      return {
+        success: false,
+        message: result.message || result.error || 'Google Apps Script ตอบกลับด้วยข้อผิดพลาด'
+      };
+    }
+  } catch (err: any) {
+    console.error('Google Drive Upload Error:', err);
+    return {
+      success: false,
+      message: 'ไม่สามารถส่งไฟล์ไปที่ Google Apps Script Web App ได้: ' + (err.message || String(err))
+    };
+  }
+};

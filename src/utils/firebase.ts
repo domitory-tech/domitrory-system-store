@@ -313,31 +313,56 @@ export const logDatabaseAction = (text: string, type: 'info' | 'success' | 'warn
 };
 
 /**
- * Fetch stored Google Drive folder URL
+ * Fetch stored Google Drive settings (folder URL & Apps Script Web App URL)
  */
-export const getGoogleDriveUrl = async (): Promise<string> => {
+export interface GoogleDriveSettings {
+  url: string;
+  scriptUrl: string;
+}
+
+export const getGoogleDriveSettings = async (): Promise<GoogleDriveSettings> => {
   try {
     const docSnap = await getDoc(doc(db, 'settings', 'google_drive'));
     if (docSnap.exists()) {
-      return docSnap.data().url || '';
+      const data = docSnap.data();
+      return {
+        url: data.url || '',
+        scriptUrl: data.scriptUrl || ''
+      };
     }
-    return '';
+    return { url: '', scriptUrl: '' };
   } catch (err) {
-    console.error('Error fetching Google Drive URL from Firestore:', err);
-    return '';
+    console.error('Error fetching Google Drive Settings from Firestore:', err);
+    return { url: '', scriptUrl: '' };
+  }
+};
+
+export const saveGoogleDriveSettings = async (settings: { url: string; scriptUrl?: string }): Promise<void> => {
+  try {
+    await setDoc(doc(db, 'settings', 'google_drive'), {
+      url: settings.url,
+      scriptUrl: settings.scriptUrl || '',
+      updatedAt: new Date().toISOString()
+    }, { merge: true });
+    logDatabaseAction(`บันทึก/อัปเดตตั้งค่า Google Drive & Apps Script Web App สำเร็จ`, 'success');
+  } catch (err) {
+    console.error('Error saving Google Drive settings to Firestore:', err);
+    logDatabaseAction(`เกิดข้อผิดพลาดในการบันทึก Google Drive: ${err instanceof Error ? err.message : String(err)}`, 'warn');
+    throw err;
   }
 };
 
 /**
- * Save Google Drive folder URL
+ * Fetch stored Google Drive folder URL (Backward Compatibility)
+ */
+export const getGoogleDriveUrl = async (): Promise<string> => {
+  const settings = await getGoogleDriveSettings();
+  return settings.url;
+};
+
+/**
+ * Save Google Drive folder URL (Backward Compatibility)
  */
 export const saveGoogleDriveUrl = async (url: string): Promise<void> => {
-  try {
-    await setDoc(doc(db, 'settings', 'google_drive'), { url, updatedAt: new Date().toISOString() });
-    logDatabaseAction(`บันทึก/อัปเดตลิงก์โฟลเดอร์ Google Drive: ${url}`, 'success');
-  } catch (err) {
-    console.error('Error saving Google Drive URL to Firestore:', err);
-    logDatabaseAction(`เกิดข้อผิดพลาดในการบันทึกลิงก์ Google Drive: ${err instanceof Error ? err.message : String(err)}`, 'warn');
-    throw err;
-  }
+  await saveGoogleDriveSettings({ url });
 };

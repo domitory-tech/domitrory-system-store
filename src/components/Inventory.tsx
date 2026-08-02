@@ -4,8 +4,10 @@
  */
 
 import React, { useState } from 'react';
-import { Search, Filter, AlertTriangle, AlertCircle, ShoppingBag, Plus, Minus, Grid, List, Edit2, Trash2, Folder, ExternalLink } from 'lucide-react';
+import { Search, Filter, AlertTriangle, AlertCircle, ShoppingBag, Plus, Minus, Grid, List, Edit2, Trash2, Folder, ExternalLink, UploadCloud, CheckCircle2 } from 'lucide-react';
 import { Product, User, Category } from '../types';
+import { uploadImageToGoogleDrive } from '../utils/googleDriveUpload';
+import { getGoogleDriveSettings } from '../utils/firebase';
 
 interface InventoryProps {
   products: Product[];
@@ -45,6 +47,61 @@ export default function Inventory({
   const [editProductBuilding, setEditProductBuilding] = useState('');
   const [editProductLocation, setEditProductLocation] = useState('');
   const [editProductImageUrl, setEditProductImageUrl] = useState('');
+  const [isUploadingEditImage, setIsUploadingEditImage] = useState(false);
+  const [editUploadStatus, setEditUploadStatus] = useState<string | null>(null);
+
+  const handleEditImageFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!e.target.files || !e.target.files[0]) return;
+    const file = e.target.files[0];
+    if (!file.type.startsWith('image/')) {
+      alert('กรุณาเลือกเฉพาะไฟล์รูปภาพเท่านั้น');
+      return;
+    }
+
+    setIsUploadingEditImage(true);
+    setEditUploadStatus('กำลังประมวลผลและส่งไฟล์ภาพ...');
+
+    const selectedCatObj = categoriesData.find(c => c.name === editProductCategory);
+    const targetFolderId = selectedCatObj?.folderId;
+    const driveSettings = await getGoogleDriveSettings();
+
+    const reader = new FileReader();
+    reader.onloadend = async () => {
+      const base64 = reader.result as string;
+
+      if (driveSettings.scriptUrl) {
+        try {
+          const driveResult = await uploadImageToGoogleDrive({
+            file,
+            base64Data: base64,
+            filename: file.name,
+            folderId: targetFolderId,
+            folderUrl: driveSettings.url,
+            scriptUrl: driveSettings.scriptUrl
+          });
+
+          setIsUploadingEditImage(false);
+          if (driveResult.success && driveResult.url) {
+            setEditProductImageUrl(driveResult.url);
+            setEditUploadStatus('อัปโหลดไฟล์ไปที่ Google Drive สำเร็จ!');
+          } else {
+            setEditProductImageUrl(base64);
+            setEditUploadStatus(`ใช้รูปภาพในระบบ (${driveResult.message})`);
+          }
+        } catch (err: any) {
+          setIsUploadingEditImage(false);
+          setEditProductImageUrl(base64);
+          setEditUploadStatus(`ใช้รูปภาพในระบบ (${err.message || String(err)})`);
+        }
+      } else {
+        setIsUploadingEditImage(false);
+        setEditProductImageUrl(base64);
+        setEditUploadStatus('บันทึกภาพในระบบเรียบร้อย (กรุณาระบุ Web App URL ในเมนูตั้งค่าหากต้องการให้ส่งขึ้น Google Drive)');
+      }
+    };
+
+    reader.readAsDataURL(file);
+  };
 
   // Admin Delete Confirmation states
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
@@ -571,12 +628,38 @@ export default function Inventory({
                 </div>
               </div>
 
-              {/* Product Image URL (Google Drive Supported) */}
+              {/* Product Image URL & Upload (Google Drive Auto-Upload Supported) */}
               <div>
-                <label htmlFor="edit-product-imageurl" className="block text-xs font-semibold text-slate-600 mb-1">
-                  ลิงก์รูปภาพพัสดุ (รองรับลิงก์รูปภาพทั่วไป และ Google Drive Link 📍)
-                </label>
-                <div className="space-y-2">
+                <div className="flex items-center justify-between mb-1">
+                  <label htmlFor="edit-product-imageurl" className="block text-xs font-semibold text-slate-700">
+                    รูปภาพพัสดุ (อัปโหลดไฟล์จากเครื่อง หรือวาง URL รูปภาพ / Google Drive)
+                  </label>
+                  <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg text-xs font-bold transition-all">
+                    <UploadCloud className="h-3.5 w-3.5" />
+                    <span>เลือกไฟล์รูปภาพ...</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleEditImageFileChange}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+
+                {isUploadingEditImage && (
+                  <p className="text-xs text-indigo-600 font-semibold animate-pulse my-1">
+                    ⏳ กำลังอัปโหลดภาพไปที่ Google Drive...
+                  </p>
+                )}
+
+                {editUploadStatus && !isUploadingEditImage && (
+                  <p className="text-[11px] text-emerald-700 font-medium my-1 flex items-center gap-1">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                    {editUploadStatus}
+                  </p>
+                )}
+
+                <div className="space-y-2 mt-1">
                   <input
                     id="edit-product-imageurl"
                     type="text"

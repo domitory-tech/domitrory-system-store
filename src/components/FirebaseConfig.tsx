@@ -29,7 +29,8 @@ import {
 } from 'lucide-react';
 import { Product, Transaction, User } from '../types';
 import { exportAllDatabaseToSheets } from '../utils/exportSheets';
-import { getGoogleDriveUrl, saveGoogleDriveUrl, logDatabaseAction } from '../utils/firebase';
+import { getGoogleDriveSettings, saveGoogleDriveSettings, logDatabaseAction } from '../utils/firebase';
+import { GOOGLE_APPS_SCRIPT_CODE } from '../utils/googleDriveUpload';
 
 interface FirebaseConfigProps {
   products: Product[];
@@ -53,16 +54,20 @@ export default function FirebaseConfig({
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [logs, setLogs] = useState<{ id: string; time: string; text: string; type: 'info' | 'success' | 'warn' }[]>([]);
   const [driveUrl, setDriveUrl] = useState<string>('');
+  const [scriptUrl, setScriptUrl] = useState<string>('');
   const [isSavingDriveUrl, setIsSavingDriveUrl] = useState<boolean>(false);
   const [saveDriveUrlSuccess, setSaveDriveUrlSuccess] = useState<boolean>(false);
+  const [showScriptModal, setShowScriptModal] = useState<boolean>(false);
+  const [copiedScript, setCopiedScript] = useState<boolean>(false);
 
-  // Load Google Drive URL on mount
+  // Load Google Drive settings on mount
   useEffect(() => {
-    const fetchDriveUrl = async () => {
-      const url = await getGoogleDriveUrl();
-      setDriveUrl(url);
+    const fetchDriveSettings = async () => {
+      const settings = await getGoogleDriveSettings();
+      setDriveUrl(settings.url);
+      setScriptUrl(settings.scriptUrl);
     };
-    fetchDriveUrl();
+    fetchDriveSettings();
   }, []);
 
   // Live Firebase connection stream logs
@@ -99,13 +104,16 @@ export default function FirebaseConfig({
     };
   }, [products.length, transactions.length, users.length]);
 
-  // Handle Save Google Drive URL
+  // Handle Save Google Drive settings
   const handleSaveDriveUrl = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSavingDriveUrl(true);
     setSaveDriveUrlSuccess(false);
     try {
-      await saveGoogleDriveUrl(driveUrl.trim());
+      await saveGoogleDriveSettings({
+        url: driveUrl.trim(),
+        scriptUrl: scriptUrl.trim()
+      });
       setSaveDriveUrlSuccess(true);
       setTimeout(() => setSaveDriveUrlSuccess(false), 3000);
     } catch (err) {
@@ -113,6 +121,12 @@ export default function FirebaseConfig({
     } finally {
       setIsSavingDriveUrl(false);
     }
+  };
+
+  const handleCopyScriptCode = () => {
+    navigator.clipboard.writeText(GOOGLE_APPS_SCRIPT_CODE);
+    setCopiedScript(true);
+    setTimeout(() => setCopiedScript(false), 2500);
   };
 
   // Handle Backup (Export DB as JSON file)
@@ -311,62 +325,93 @@ export default function FirebaseConfig({
 
           {/* 2. Google Drive Configuration Card */}
           <div className="p-6 bg-white border border-slate-200 rounded-2xl space-y-4 shadow-sm">
-            <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-              <div className="p-2 bg-indigo-50 text-indigo-600 rounded-xl">
-                <Folder className="h-5 w-5 animate-pulse" />
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <div className="p-2 bg-indigo-50 text-indigo-600 rounded-xl">
+                  <Folder className="h-5 w-5 animate-pulse" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-slate-900 text-sm">ที่เก็บรูปภาพพัสดุบน Google Drive (Auto-Upload)</h3>
+                  <p className="text-[11px] text-slate-400 font-light mt-0.5">เชื่อมโยงคลังรูปภาพและตั้งค่าสิทธิ์ให้ผู้ใช้อัปโหลดภาพจากเครื่องไปวางใน Google Drive โดยตรง</p>
+                </div>
               </div>
-              <div>
-                <h3 className="font-bold text-slate-900 text-sm">ที่เก็บรูปภาพพัสดุบน Google Drive</h3>
-                <p className="text-[11px] text-slate-400 font-light mt-0.5">เชื่อมโยงคลังรูปภาพและเอกสารของคุณกับระบบคลังพัสดุหอพัก</p>
-              </div>
+              <button
+                type="button"
+                onClick={() => setShowScriptModal(true)}
+                className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs rounded-xl transition-all cursor-pointer flex items-center gap-1.5 shrink-0"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                <span>โค้ด Google Apps Script</span>
+              </button>
             </div>
 
             <form onSubmit={handleSaveDriveUrl} className="space-y-4">
+              {/* Field 1: Drive Folder URL */}
               <div>
-                <label htmlFor="drive-folder-url" className="block text-xs font-semibold text-slate-600 mb-1.5 flex items-center gap-1.5">
+                <label htmlFor="drive-folder-url" className="block text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1.5">
                   <ExternalLink className="h-3.5 w-3.5 text-indigo-500" />
-                  ระบุ URL ของโฟลเดอร์ Google Drive สำหรับจัดเก็บไฟล์ภาพ:
+                  1. URL ของโฟลเดอร์ Google Drive หลักสำหรับจัดเก็บไฟล์ภาพ:
                 </label>
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <input
-                    id="drive-folder-url"
-                    type="url"
-                    value={driveUrl}
-                    onChange={(e) => setDriveUrl(e.target.value)}
-                    placeholder="https://drive.google.com/drive/folders/xxxxxxxxxxxxx"
-                    className="flex-1 bg-slate-50 text-slate-800 text-xs px-3 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 font-mono"
-                  />
-                  <button
-                    type="submit"
-                    disabled={isSavingDriveUrl}
-                    className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl transition-all active:scale-95 flex items-center justify-center gap-1.5 shadow-md shadow-indigo-600/10 cursor-pointer disabled:opacity-50"
-                  >
-                    <Save className="h-4 w-4" />
-                    {isSavingDriveUrl ? 'กำลังบันทึก...' : 'บันทึก URL โฟลเดอร์'}
-                  </button>
-                </div>
+                <input
+                  id="drive-folder-url"
+                  type="url"
+                  value={driveUrl}
+                  onChange={(e) => setDriveUrl(e.target.value)}
+                  placeholder="https://drive.google.com/drive/folders/xxxxxxxxxxxxx"
+                  className="w-full bg-slate-50 text-slate-800 text-xs px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 font-mono"
+                />
+              </div>
+
+              {/* Field 2: Google Apps Script Web App URL */}
+              <div>
+                <label htmlFor="drive-script-url" className="block text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1.5">
+                  <Activity className="h-3.5 w-3.5 text-emerald-600" />
+                  2. Google Apps Script Web App URL (สำหรับสิทธิ์ส่งอัปโหลดไฟล์จากเครื่องขึ้น Google Drive):
+                </label>
+                <input
+                  id="drive-script-url"
+                  type="url"
+                  value={scriptUrl}
+                  onChange={(e) => setScriptUrl(e.target.value)}
+                  placeholder="https://script.google.com/macros/s/AKfycbx.../exec"
+                  className="w-full bg-slate-50 text-slate-800 text-xs px-3.5 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 font-mono"
+                />
+                <p className="text-[10px] text-slate-500 mt-1">
+                  💡 หากยังไม่มี Web App URL ให้กดปุ่ม <button type="button" onClick={() => setShowScriptModal(true)} className="text-indigo-600 underline font-bold cursor-pointer">"โค้ด Google Apps Script"</button> นำไปวางใน script.google.com เพื่อรับ URL มาใส่ที่นี่
+                </p>
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={isSavingDriveUrl}
+                  className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white font-bold text-xs rounded-xl transition-all flex items-center gap-2 shadow-md shadow-indigo-600/10 cursor-pointer disabled:opacity-50"
+                >
+                  <Save className="h-4 w-4" />
+                  {isSavingDriveUrl ? 'กำลังบันทึกตั้งค่า...' : 'บันทึกการตั้งค่า Google Drive'}
+                </button>
               </div>
 
               {saveDriveUrlSuccess && (
                 <div className="p-3 bg-emerald-50 border border-emerald-100 rounded-xl flex items-center gap-2 text-xs text-emerald-700 font-semibold animate-fade-in">
                   <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-                  บันทึกข้อมูลลิงก์ Google Drive ลงระบบ Cloud เรียบร้อยแล้ว!
+                  บันทึกการตั้งค่า Google Drive และ Apps Script ลงระบบเรียบร้อยแล้ว!
                 </div>
               )}
 
               <div className="p-4 bg-slate-50 border border-slate-200/60 rounded-xl space-y-2">
                 <h4 className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
                   <FileImage className="h-4 w-4 text-indigo-500" />
-                  แนวทางการจัดเก็บรูปภาพในโฟลเดอร์ Google Drive:
+                  วิธีการใช้งานการอัปโหลดไฟล์ไปที่ Google Drive:
                 </h4>
                 <ul className="text-[11px] text-slate-500 space-y-1.5 list-disc pl-4.5 leading-relaxed font-light">
-                  <li>ตั้งชื่อไฟล์รูปภาพใน Google Drive ด้วย <span className="font-bold text-slate-850 text-indigo-600">รหัสอุปกรณ์พัสดุ</span> เช่น <code className="bg-slate-200 px-1 py-0.5 rounded text-slate-700 font-mono text-[10px]">A001.jpg</code> หรือ <code className="bg-slate-200 px-1 py-0.5 rounded text-slate-700 font-mono text-[10px]">A001.png</code> เพื่อสะดวกต่อการเข้าตรวจสอบ</li>
-                  <li>ตั้งค่าสิทธิ์การเข้าถึงโฟลเดอร์ Google Drive เป็น <span className="font-bold text-indigo-600">"ทุกคนที่มีลิงก์มีสิทธิ์อ่าน" (Anyone with the link can view)</span> เพื่อให้ระบบสามารถดึงรูปภาพพัสดุมาพรีวิวแสดงผลในระบบได้อย่างเสถียร</li>
+                  <li>เมื่อผู้ใช้อัปโหลดรูปพัสดุในหน้า <b>"นำเข้า"</b> หรือ <b>"คลังพัสดุ"</b> ระบบจะส่งไฟล์ไปสร้างบน <b>Google Drive</b> อัตโนมัติผ่าน Apps Script</li>
+                  <li>ไฟล์ภาพใน Google Drive จะได้รับสิทธิ์ "ทุกคนที่มีลิงก์มีสิทธิ์อ่าน" เพื่อให้นำลิงก์ direct URL มาพรีวิวภาพได้รวดเร็วในทุกอุปกรณ์</li>
                   {driveUrl && (
                     <li className="text-indigo-600 font-semibold flex items-center gap-1.5 mt-2">
                       <FolderOpen className="h-3.5 w-3.5" />
                       <a href={driveUrl} target="_blank" rel="noopener noreferrer" className="underline hover:text-indigo-700 flex items-center gap-1">
-                        คลิกเปิดโฟลเดอร์ Google Drive นี้โดยตรงเพื่อเพิ่ม/ดูภาพ
+                        คลิกเปิดโฟลเดอร์ Google Drive นี้โดยตรง
                         <ExternalLink className="h-3 w-3" />
                       </a>
                     </li>
@@ -375,6 +420,63 @@ export default function FirebaseConfig({
               </div>
             </form>
           </div>
+
+          {/* Apps Script Instruction Modal */}
+          {showScriptModal && (
+            <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
+              <div className="bg-white rounded-2xl max-w-2xl w-full p-6 space-y-4 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                  <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                    <Activity className="h-5 w-5 text-indigo-600" />
+                    คู่มือสร้าง Google Apps Script สำหรับ Auto-Upload ภาพไป Google Drive
+                  </h3>
+                  <button
+                    onClick={() => setShowScriptModal(false)}
+                    className="p-1 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div className="space-y-3 text-xs text-slate-600 leading-relaxed">
+                  <p className="font-semibold text-slate-800">ขั้นตอนการติดตั้ง (ทำเพียงครั้งเดียว):</p>
+                  <ol className="list-decimal pl-5 space-y-1 text-slate-600">
+                    <li>เปิดเว็บไซต์ <a href="https://script.google.com" target="_blank" rel="noopener noreferrer" className="text-indigo-600 underline font-bold">script.google.com</a> แล้วกดปุ่ม <b>"โครงการใหม่" (New project)</b></li>
+                    <li>ลบโค้ดเดิมออกทั้งหมด แล้วนำโค้ดด้านล่างนี้ไปวางแทนที่</li>
+                    <li>กดปุ่ม <b>"การทำให้ใช้งานได้" (Deploy)</b> -&gt; Choose <b>"การทำให้ใช้งานได้ใหม่" (New deployment)</b></li>
+                    <li>เลือกประเภทเป็น <b>"เว็บแอป" (Web app)</b></li>
+                    <li>ตั้งค่า <b>"ผู้มีสิทธิ์เข้าถึง" (Who has access)</b> เป็น <b>"ทุกคน" (Anyone)</b> (สำคัญมาก)</li>
+                    <li>กด Deploy อนุมัติสิทธิ์ แล้วคัดลอก Web App URL นำมาวางในช่องระบุข้อ 2 ด้านบน</li>
+                  </ol>
+
+                  <div className="relative mt-3">
+                    <div className="flex items-center justify-between bg-slate-800 text-slate-200 px-3 py-2 rounded-t-xl text-[11px] font-mono">
+                      <span>google_apps_script.js</span>
+                      <button
+                        onClick={handleCopyScriptCode}
+                        className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded-md text-[10px] font-bold transition-all flex items-center gap-1 cursor-pointer"
+                      >
+                        <Copy className="h-3 w-3" />
+                        {copiedScript ? 'คัดลอกเรียบร้อย!' : 'คัดลอกโค้ดทั้งหมด'}
+                      </button>
+                    </div>
+                    <pre className="bg-slate-900 text-slate-200 p-4 rounded-b-xl text-[10px] font-mono overflow-x-auto max-h-60 leading-relaxed border-t border-slate-700 select-all">
+                      {GOOGLE_APPS_SCRIPT_CODE}
+                    </pre>
+                  </div>
+                </div>
+
+                <div className="flex justify-end pt-2">
+                  <button
+                    onClick={() => setShowScriptModal(false)}
+                    className="px-4 py-2 bg-indigo-600 text-white font-bold text-xs rounded-xl hover:bg-indigo-700 transition-colors cursor-pointer"
+                  >
+                    เข้าใจแล้ว ปิดหน้าต่างนี้
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Right Column: Danger Zone (Buttons and Restore Backup directly at top following warning text) */}
