@@ -24,7 +24,11 @@ import {
   Calendar, 
   User, 
   ExternalLink,
-  ChevronRight
+  ChevronRight,
+  CheckSquare,
+  Square,
+  ListChecks,
+  Check
 } from 'lucide-react';
 import { Product, Category, User as UserType } from '../types';
 
@@ -109,20 +113,115 @@ export default function Catalog({
     }
   });
 
+  // Print Selection Filter State
+  const [printScope, setPrintScope] = useState<'ALL' | 'SELECTED_CATEGORIES' | 'SELECTED_ITEMS'>('ALL');
+  const [selectedCategoriesForPrint, setSelectedCategoriesForPrint] = useState<Set<string>>(new Set(categoriesList));
+  const [selectedProductCodes, setSelectedProductCodes] = useState<Set<string>>(new Set(products.map(p => p.code)));
+
+  // Sync selected sets when props change
+  React.useEffect(() => {
+    if (categoriesList.length > 0 && selectedCategoriesForPrint.size === 0) {
+      setSelectedCategoriesForPrint(new Set(categoriesList));
+    }
+  }, [categoriesList]);
+
+  React.useEffect(() => {
+    if (products.length > 0 && selectedProductCodes.size === 0) {
+      setSelectedProductCodes(new Set(products.map(p => p.code)));
+    }
+  }, [products]);
+
+  // Handlers for Category Selection
+  const toggleCategoryForPrint = (catName: string) => {
+    setSelectedCategoriesForPrint(prev => {
+      const next = new Set(prev);
+      if (next.has(catName)) {
+        next.delete(catName);
+      } else {
+        next.add(catName);
+      }
+      return next;
+    });
+  };
+
+  const selectAllCategoriesForPrint = () => {
+    setSelectedCategoriesForPrint(new Set(categoriesList));
+  };
+
+  const deselectAllCategoriesForPrint = () => {
+    setSelectedCategoriesForPrint(new Set());
+  };
+
+  // Handlers for Product Item Selection
+  const toggleProductForPrint = (code: string) => {
+    setSelectedProductCodes(prev => {
+      const next = new Set(prev);
+      if (next.has(code)) {
+        next.delete(code);
+      } else {
+        next.add(code);
+      }
+      return next;
+    });
+  };
+
+  const selectAllProductsForPrint = () => {
+    setSelectedProductCodes(new Set(products.map(p => p.code)));
+  };
+
+  const deselectAllProductsForPrint = () => {
+    setSelectedProductCodes(new Set());
+  };
+
+  const selectFilteredProductsForPrint = () => {
+    setSelectedProductCodes(new Set(filteredProducts.map(p => p.code)));
+  };
+
+  const selectLowStockProductsForPrint = () => {
+    const lowCodes = products.filter(p => p.quantity <= p.minStock).map(p => p.code);
+    setSelectedProductCodes(new Set(lowCodes));
+  };
+
+  // Get filtered products list according to active print scope
+  const getProductsToExport = () => {
+    if (printScope === 'ALL') {
+      return products;
+    } else if (printScope === 'SELECTED_CATEGORIES') {
+      return products.filter(p => selectedCategoriesForPrint.has(p.category));
+    } else if (printScope === 'SELECTED_ITEMS') {
+      return products.filter(p => selectedProductCodes.has(p.code));
+    }
+    return products;
+  };
+
+  const productsToExport = getProductsToExport();
+
   // Generate HTML & CSS Standalone Document for A4 Print Export
   const generateStandaloneHtmlCatalog = () => {
-    // Organize all products by category for export
+    const exportProductsList = getProductsToExport();
+
+    // Organize selected products by category for export
     const exportGrouped: { [catName: string]: Product[] } = {};
     categoriesList.forEach(cat => {
       exportGrouped[cat] = [];
     });
-    products.forEach(p => {
+    exportProductsList.forEach(p => {
       const cat = p.category || 'หมวดรูปรวมทั่วไป';
       if (!exportGrouped[cat]) exportGrouped[cat] = [];
       exportGrouped[cat].push(p);
     });
 
     const activeCategories = Object.keys(exportGrouped).filter(cat => exportGrouped[cat].length > 0);
+    const exportTotalUnits = exportProductsList.reduce((sum, p) => sum + (p.quantity || 0), 0);
+    const exportLowStock = exportProductsList.filter(p => p.quantity <= p.minStock && p.quantity > 0);
+    const exportOutOfStock = exportProductsList.filter(p => p.quantity === 0);
+
+    let printScopeDesc = `พิมพ์พัสดุทุกหมวดหมู่ (${products.length} รายการ)`;
+    if (printScope === 'SELECTED_CATEGORIES') {
+      printScopeDesc = `พิมพ์เฉพาะ ${activeCategories.length} หมวดหมู่ที่เลือก (${exportProductsList.length} รายการ)`;
+    } else if (printScope === 'SELECTED_ITEMS') {
+      printScopeDesc = `พิมพ์เฉพาะรายการที่ระบุ (${exportProductsList.length} จาก ${products.length} รายการ)`;
+    }
 
     const htmlContent = `<!DOCTYPE html>
 <html lang="th">
@@ -134,7 +233,7 @@ export default function Catalog({
     
     @page {
       size: A4 portrait;
-      margin: 12mm 10mm 15mm 10mm;
+      margin: 12mm 10mm 15mm 22mm; /* เว้นขอบซ้าย 22mm สำหรับเย็บเล่ม */
     }
 
     * {
@@ -148,7 +247,7 @@ export default function Catalog({
       margin: 0;
       padding: 0;
       background-color: #f8fafc;
-      color: #1e293b;
+      color: #0f172a;
       font-size: 11pt;
       line-height: 1.4;
     }
@@ -160,6 +259,7 @@ export default function Catalog({
       background: #ffffff;
       padding: 0;
       box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1);
+      position: relative;
     }
 
     /* Print Specific Styles */
@@ -177,61 +277,65 @@ export default function Catalog({
       }
     }
 
-    /* ==================== COVER PAGE DESIGN ==================== */
+    /* ==================== COVER PAGE DESIGN (LIGHT & INK-SAVING) ==================== */
     .cover-page {
       min-height: 285mm;
-      padding: 20mm 18mm 15mm 18mm;
+      padding: 18mm 16mm 15mm 24mm; /* เว้นระยะซ้าย 24mm สำหรับเย็บเล่ม */
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #312e81 100%);
-      color: #ffffff;
+      background: #ffffff;
+      color: #0f172a;
       position: relative;
       overflow: hidden;
       page-break-after: always;
       break-after: page;
+      border-left: 6px solid #4f46e5; /* แถบสีสดใสแนวตั้งขอบซ้ายสำหรับเข้าเล่ม */
     }
 
-    .cover-decor-1 {
+    /* Colorful Top Accent Line */
+    .cover-top-bar {
       position: absolute;
-      top: -100px;
-      right: -100px;
-      width: 350px;
-      height: 350px;
-      border-radius: 50%;
-      background: rgba(99, 102, 241, 0.15);
-      filter: blur(40px);
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 6px;
+      background: linear-gradient(90deg, #4f46e5 0%, #06b6d4 33%, #10b981 66%, #f59e0b 100%);
     }
 
-    .cover-decor-2 {
+    /* Subtle Binding Guide Line */
+    .cover-binding-guide {
       position: absolute;
-      bottom: -80px;
-      left: -80px;
-      width: 300px;
-      height: 300px;
-      border-radius: 50%;
-      background: rgba(139, 92, 246, 0.2);
-      filter: blur(50px);
+      top: 0;
+      bottom: 0;
+      left: 18mm;
+      width: 1px;
+      border-left: 1px dashed #cbd5e1;
+      opacity: 0.6;
+      pointer-events: none;
     }
 
     .cover-header {
-      border-bottom: 2px solid rgba(255, 255, 255, 0.15);
+      border-bottom: 2px solid #e2e8f0;
       padding-bottom: 20px;
       position: relative;
       z-index: 2;
     }
 
     .cover-badge {
-      display: inline-block;
-      background: rgba(99, 102, 241, 0.3);
-      border: 1px solid rgba(165, 180, 252, 0.4);
-      color: #c7d2fe;
-      padding: 6px 14px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #e0e7ff;
+      border: 1px solid #c7d2fe;
+      color: #3730a3;
+      padding: 6px 16px;
       border-radius: 20px;
       font-size: 10pt;
-      font-weight: 600;
-      letter-spacing: 0.5px;
-      margin-bottom: 12px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+      margin-bottom: 14px;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.02);
     }
 
     .cover-title {
@@ -239,66 +343,81 @@ export default function Catalog({
       font-weight: 800;
       line-height: 1.25;
       margin: 10px 0 8px 0;
-      color: #ffffff;
+      color: #0f172a;
       letter-spacing: -0.5px;
     }
 
     .cover-subtitle {
-      font-size: 13pt;
-      color: #a5b4fc;
-      font-weight: 400;
+      font-size: 12.5pt;
+      color: #4f46e5;
+      font-weight: 600;
       margin: 0;
+      border-left: 4px solid #6366f1;
+      padding-left: 12px;
     }
 
     .cover-body {
       position: relative;
       z-index: 2;
-      margin: 30px 0;
+      margin: 25px 0;
     }
 
     .cover-stats-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
       gap: 15px;
-      margin-bottom: 30px;
+      margin-bottom: 25px;
     }
 
     .cover-stat-card {
-      background: rgba(255, 255, 255, 0.07);
-      backdrop-filter: blur(10px);
-      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
       border-radius: 12px;
       padding: 16px;
       text-align: center;
+      position: relative;
+      overflow: hidden;
     }
 
+    .cover-stat-card.stat-indigo { border-top: 4px solid #4f46e5; }
+    .cover-stat-card.stat-sky { border-top: 4px solid #0284c7; }
+    .cover-stat-card.stat-emerald { border-top: 4px solid #10b981; }
+
     .cover-stat-val {
-      font-size: 22pt;
+      font-size: 24pt;
       font-weight: 800;
-      color: #38bdf8;
       line-height: 1.1;
       margin-bottom: 4px;
     }
 
+    .stat-indigo .cover-stat-val { color: #4338ca; }
+    .stat-sky .cover-stat-val { color: #0284c7; }
+    .stat-emerald .cover-stat-val { color: #059669; }
+
     .cover-stat-lbl {
       font-size: 9.5pt;
-      color: #cbd5e1;
-      font-weight: 500;
+      color: #475569;
+      font-weight: 600;
     }
 
     .cover-meta-table {
       width: 100%;
       border-collapse: collapse;
-      background: rgba(255, 255, 255, 0.05);
+      background: #ffffff;
       border-radius: 12px;
       overflow: hidden;
-      border: 1px solid rgba(255, 255, 255, 0.1);
+      border: 1px solid #cbd5e1;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.02);
     }
 
     .cover-meta-table td {
-      padding: 12px 18px;
-      font-size: 10.5pt;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+      padding: 11px 16px;
+      font-size: 10pt;
+      border-bottom: 1px solid #f1f5f9;
+    }
+
+    .cover-meta-table tr:nth-child(even) {
+      background-color: #fafafa;
     }
 
     .cover-meta-table tr:last-child td {
@@ -306,31 +425,31 @@ export default function Catalog({
     }
 
     .cover-meta-label {
-      color: #94a3b8;
-      font-weight: 500;
-      width: 40%;
+      color: #475569;
+      font-weight: 600;
+      width: 38%;
     }
 
     .cover-meta-value {
-      color: #ffffff;
+      color: #0f172a;
       font-weight: 700;
     }
 
     .cover-footer {
-      border-top: 1px solid rgba(255, 255, 255, 0.15);
-      padding-top: 18px;
+      border-top: 2px solid #e2e8f0;
+      padding-top: 16px;
       display: flex;
       justify-content: space-between;
       align-items: center;
       font-size: 9pt;
-      color: #94a3b8;
+      color: #64748b;
       position: relative;
       z-index: 2;
     }
 
     /* ==================== CONTENT PAGES ==================== */
     .catalog-page {
-      padding: 10mm 12mm;
+      padding: 10mm 12mm 15mm 24mm; /* เว้นขอบซ้าย 24mm สำหรับเจาะรู/เย็บเล่ม */
     }
 
     /* Page Running Header */
@@ -542,10 +661,10 @@ export default function Catalog({
 <body>
 
   <div class="export-container">
-    <!-- COVER PAGE -->
+    <!-- COVER PAGE (LIGHT & INK-SAVING WITH BINDING MARGIN) -->
     <div class="cover-page">
-      <div class="cover-decor-1"></div>
-      <div class="cover-decor-2"></div>
+      <div class="cover-top-bar"></div>
+      <div class="cover-binding-guide"></div>
 
       <div class="cover-header">
         <span class="cover-badge">🏫 ระบบบริหารจัดการสโตร์หอพัก</span>
@@ -555,17 +674,17 @@ export default function Catalog({
 
       <div class="cover-body">
         <div class="cover-stats-grid">
-          <div class="cover-stat-card">
-            <div class="cover-stat-val">${totalCategories}</div>
-            <div class="cover-stat-lbl">หมวดหมู่อุปกรณ์</div>
+          <div class="cover-stat-card stat-indigo">
+            <div class="cover-stat-val">${activeCategories.length}</div>
+            <div class="cover-stat-lbl">หมวดหมู่ในเอกสาร</div>
           </div>
-          <div class="cover-stat-card">
-            <div class="cover-stat-val">${totalProducts}</div>
-            <div class="cover-stat-lbl">รายการพัสดุทั้งหมด</div>
+          <div class="cover-stat-card stat-sky">
+            <div class="cover-stat-val">${exportProductsList.length}</div>
+            <div class="cover-stat-lbl">รายการพิมพ์รวม</div>
           </div>
-          <div class="cover-stat-card">
-            <div class="cover-stat-val" style="color: #38bdf8;">${totalUnits.toLocaleString()}</div>
-            <div class="cover-stat-lbl">จำนวนชิ้นรวมในสต็อก</div>
+          <div class="cover-stat-card stat-emerald">
+            <div class="cover-stat-val">${exportTotalUnits.toLocaleString()}</div>
+            <div class="cover-stat-lbl">จำนวนชิ้นรวมในเอกสาร</div>
           </div>
         </div>
 
@@ -579,16 +698,24 @@ export default function Catalog({
             <td class="cover-meta-value">${currentUser.fullName} (${currentUser.role})</td>
           </tr>
           <tr>
+            <td class="cover-meta-label">🎯 ขอบเขตรายการที่พิมพ์:</td>
+            <td class="cover-meta-value" style="color: #4f46e5; font-weight: 800;">${printScopeDesc}</td>
+          </tr>
+          <tr>
             <td class="cover-meta-label">⚠️ พัสดุจุดเตือนเบิกเพิ่ม:</td>
-            <td class="cover-meta-value" style="color: #fde047;">${lowStockProducts.length} รายการ</td>
+            <td class="cover-meta-value" style="color: #d97706;">${exportLowStock.length} รายการ</td>
           </tr>
           <tr>
             <td class="cover-meta-label">🚫 พัสดุหมดคลัง:</td>
-            <td class="cover-meta-value" style="color: #f87171;">${outOfStockProducts.length} รายการ</td>
+            <td class="cover-meta-value" style="color: #dc2626;">${exportOutOfStock.length} รายการ</td>
           </tr>
           <tr>
             <td class="cover-meta-label">📐 รูปแบบพิมพ์เอกสาร:</td>
-            <td class="cover-meta-value">A4 Portrait (แนวตั้ง 3-Columns Grid)</td>
+            <td class="cover-meta-value">A4 Portrait (ประหยัดหมึกพิมพ์ / โทนสว่างสดใส)</td>
+          </tr>
+          <tr>
+            <td class="cover-meta-label">📌 การจัดเล่ม:</td>
+            <td class="cover-meta-value" style="color: #4f46e5;">เว้นขอบซ้ายมือ (22mm - 25mm) สำหรับเข้าเล่มและเจาะรู</td>
           </tr>
         </table>
       </div>
@@ -696,8 +823,18 @@ export default function Catalog({
     return htmlContent;
   };
 
+  // Check selection before print
+  const checkSelectionBeforePrint = () => {
+    if (productsToExport.length === 0) {
+      alert('⚠️ ไม่พบรายการวัสดุอุปกรณ์ที่เลือกพิมพ์ กรุณาเลือกอย่างน้อย 1 หมวดหมู่หรือ 1 รายการก่อนทำการพิมพ์เอกสาร');
+      return false;
+    }
+    return true;
+  };
+
   // Download Action Handler
   const handleDownloadHtml = () => {
+    if (!checkSelectionBeforePrint()) return;
     const htmlString = generateStandaloneHtmlCatalog();
     const blob = new Blob([htmlString], { type: 'text/html;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -712,6 +849,7 @@ export default function Catalog({
 
   // Print Action Handler
   const handlePrint = () => {
+    if (!checkSelectionBeforePrint()) return;
     const htmlString = generateStandaloneHtmlCatalog();
     const printWindow = window.open('', '_blank');
     if (printWindow) {
@@ -722,6 +860,11 @@ export default function Catalog({
         printWindow.print();
       }, 500);
     }
+  };
+
+  const handleOpenPreviewModal = () => {
+    if (!checkSelectionBeforePrint()) return;
+    setIsPreviewModalOpen(true);
   };
 
   return (
@@ -743,7 +886,7 @@ export default function Catalog({
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-1">
-              แสดงรายการพัสดุอุปกรณ์จำแนกตามหมวดหมู่อย่างเป็นระเบียบ พร้อมรูปภาพ คุณลักษณะ และดาวน์โหลดแบบ A4 Portrait
+              แสดงรายการพัสดุอุปกรณ์จำแนกตามหมวดหมู่อย่างเป็นระเบียบ พร้อมรูปภาพ คุณลักษณะ และเลือกพิมพ์เฉพาะหมวด/รายการที่ต้องการได้
             </p>
           </div>
         </div>
@@ -751,7 +894,7 @@ export default function Catalog({
         {/* Action Buttons */}
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <button
-            onClick={() => setIsPreviewModalOpen(true)}
+            onClick={handleOpenPreviewModal}
             className="flex items-center gap-2 px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs transition-all cursor-pointer border border-slate-200"
           >
             <Eye className="h-4 w-4 text-slate-500" />
@@ -774,6 +917,184 @@ export default function Catalog({
             <span>ดาวน์โหลดแคตตาล็อก HTML/CSS</span>
           </button>
         </div>
+      </div>
+
+      {/* PRINT SELECTION OPTIONS PANEL */}
+      <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 rounded-2xl p-4 sm:p-5 text-white shadow-md border border-slate-800 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/10 pb-3">
+          <div className="flex items-center gap-2.5">
+            <div className="p-2 bg-indigo-500/20 text-indigo-300 rounded-xl border border-indigo-400/30 shrink-0">
+              <ListChecks className="h-5 w-5" />
+            </div>
+            <div>
+              <h3 className="font-bold text-sm sm:text-base tracking-tight text-white flex items-center gap-2">
+                เลือกขอบเขตการพิมพ์แคตตาล็อก A4
+                <span className="text-[10px] bg-indigo-500/30 text-indigo-200 px-2 py-0.5 rounded-full font-normal border border-indigo-400/30">
+                  พิมพ์เฉพาะหมวด/เฉพาะพัสดุ
+                </span>
+              </h3>
+              <p className="text-xs text-slate-300">
+                กำหนดหมวดหมู่ที่ต้องการ หรือเลือกเฉพาะรายการพัสดุอุปกรณ์เพื่อออกเอกสารพิมพ์หรือไฟล์ HTML
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 bg-white/10 backdrop-blur-xs px-3.5 py-1.5 rounded-xl border border-white/15 text-xs font-semibold shrink-0">
+            <span className="text-slate-300">จำนวนที่เลือกพิมพ์:</span>
+            <span className="text-indigo-300 font-extrabold text-sm">
+              {productsToExport.length} / {products.length} รายการ
+            </span>
+          </div>
+        </div>
+
+        {/* Mode Radio Switches */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <button
+            onClick={() => setPrintScope('ALL')}
+            className={`flex items-center gap-3 p-3 rounded-xl border text-left transition-all cursor-pointer ${
+              printScope === 'ALL'
+                ? 'bg-indigo-600 border-indigo-400 text-white shadow-md'
+                : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+            }`}
+          >
+            <div className={`p-1.5 rounded-lg shrink-0 ${printScope === 'ALL' ? 'bg-white/20 text-white' : 'bg-slate-800 text-slate-400'}`}>
+              <BookOpen className="h-4 w-4" />
+            </div>
+            <div>
+              <div className="font-bold text-xs">1. พิมพ์พัสดุทั้งหมด</div>
+              <div className="text-[10px] text-slate-300">ทุกหมวดหมู่ ({products.length} รายการ)</div>
+            </div>
+          </button>
+
+          <button
+            onClick={() => setPrintScope('SELECTED_CATEGORIES')}
+            className={`flex items-center gap-3 p-3 rounded-xl border text-left transition-all cursor-pointer ${
+              printScope === 'SELECTED_CATEGORIES'
+                ? 'bg-indigo-600 border-indigo-400 text-white shadow-md'
+                : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+            }`}
+          >
+            <div className={`p-1.5 rounded-lg shrink-0 ${printScope === 'SELECTED_CATEGORIES' ? 'bg-white/20 text-white' : 'bg-slate-800 text-slate-400'}`}>
+              <Layers className="h-4 w-4" />
+            </div>
+            <div>
+              <div className="font-bold text-xs">2. เลือกเฉพาะบางหมวดหมู่</div>
+              <div className="text-[10px] text-slate-300">ระบุกลุ่มพัสดุ ({selectedCategoriesForPrint.size}/{categoriesList.length} หมวด)</div>
+            </div>
+          </button>
+
+          <button
+            onClick={() => setPrintScope('SELECTED_ITEMS')}
+            className={`flex items-center gap-3 p-3 rounded-xl border text-left transition-all cursor-pointer ${
+              printScope === 'SELECTED_ITEMS'
+                ? 'bg-indigo-600 border-indigo-400 text-white shadow-md'
+                : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+            }`}
+          >
+            <div className={`p-1.5 rounded-lg shrink-0 ${printScope === 'SELECTED_ITEMS' ? 'bg-white/20 text-white' : 'bg-slate-800 text-slate-400'}`}>
+              <CheckSquare className="h-4 w-4" />
+            </div>
+            <div>
+              <div className="font-bold text-xs">3. เลือกเฉพาะรายการวัสดุ</div>
+              <div className="text-[10px] text-slate-300">ติ๊กเลือกการ์ดพัสดุ ({selectedProductCodes.size}/{products.length} รายการ)</div>
+            </div>
+          </button>
+        </div>
+
+        {/* Category Selection Subpanel */}
+        {printScope === 'SELECTED_CATEGORIES' && (
+          <div className="bg-white/5 border border-white/10 rounded-xl p-3.5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-indigo-200 flex items-center gap-1.5">
+                <Layers className="h-3.5 w-3.5 text-indigo-400" /> ติ๊กเลือกหมวดหมู่ที่ต้องการพิมพ์ลงในเอกสาร:
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={selectAllCategoriesForPrint}
+                  className="text-[11px] text-indigo-300 hover:text-white underline cursor-pointer"
+                >
+                  เลือกทั้งหมด
+                </button>
+                <span className="text-slate-600">|</span>
+                <button
+                  onClick={deselectAllCategoriesForPrint}
+                  className="text-[11px] text-rose-300 hover:text-white underline cursor-pointer"
+                >
+                  ยกเลิกทั้งหมด
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+              {categoriesList.map(cat => {
+                const isSelected = selectedCategoriesForPrint.has(cat);
+                const catCount = products.filter(p => p.category === cat).length;
+                return (
+                  <button
+                    key={cat}
+                    onClick={() => toggleCategoryForPrint(cat)}
+                    className={`flex items-center justify-between p-2 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
+                      isSelected
+                        ? 'bg-indigo-500/30 border-indigo-400 text-white shadow-xs'
+                        : 'bg-black/20 border-white/5 text-slate-400 hover:bg-black/40'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 truncate">
+                      {isSelected ? (
+                        <CheckSquare className="h-4 w-4 text-indigo-400 shrink-0" />
+                      ) : (
+                        <Square className="h-4 w-4 text-slate-500 shrink-0" />
+                      )}
+                      <span className="truncate">{cat}</span>
+                    </div>
+                    <span className="text-[10px] bg-white/10 px-1.5 py-0.5 rounded text-slate-300 ml-1 shrink-0">
+                      {catCount}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Item Selection Quick Action Bar */}
+        {printScope === 'SELECTED_ITEMS' && (
+          <div className="bg-white/5 border border-white/10 rounded-xl p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold text-indigo-200 flex items-center gap-1.5">
+                <CheckSquare className="h-3.5 w-3.5 text-indigo-400" /> ปุ่มลัดเลือกรายการพัสดุ (หรือติ๊กเลือกที่การ์ดพัสดุด้านล่าง):
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  onClick={selectAllProductsForPrint}
+                  className="px-2.5 py-1 bg-indigo-500/30 hover:bg-indigo-500/50 border border-indigo-400/40 text-indigo-200 rounded-lg text-xs font-bold cursor-pointer"
+                >
+                  เลือกทั้งหมด ({products.length})
+                </button>
+                {filteredProducts.length < products.length && (
+                  <button
+                    onClick={selectFilteredProductsForPrint}
+                    className="px-2.5 py-1 bg-sky-500/30 hover:bg-sky-500/50 border border-sky-400/40 text-sky-200 rounded-lg text-xs font-bold cursor-pointer"
+                  >
+                    เลือกเฉพาะที่กรองอยู่ ({filteredProducts.length})
+                  </button>
+                )}
+                <button
+                  onClick={selectLowStockProductsForPrint}
+                  className="px-2.5 py-1 bg-amber-500/30 hover:bg-amber-500/50 border border-amber-400/40 text-amber-200 rounded-lg text-xs font-bold cursor-pointer"
+                >
+                  เลือกเฉพาะใกล้หมด ({lowStockProducts.length})
+                </button>
+                <button
+                  onClick={deselectAllProductsForPrint}
+                  className="px-2.5 py-1 bg-rose-500/20 hover:bg-rose-500/40 border border-rose-400/30 text-rose-300 rounded-lg text-xs font-bold cursor-pointer"
+                >
+                  ยกเลิกทั้งหมด
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* QUICK STATS CARDS */}
@@ -942,6 +1263,28 @@ export default function Catalog({
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
+                  {printScope === 'SELECTED_ITEMS' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const catCodes = catItems.map(p => p.code);
+                        const allSelected = catCodes.every(code => selectedProductCodes.has(code));
+                        setSelectedProductCodes(prev => {
+                          const next = new Set(prev);
+                          if (allSelected) {
+                            catCodes.forEach(c => next.delete(c));
+                          } else {
+                            catCodes.forEach(c => next.add(c));
+                          }
+                          return next;
+                        });
+                      }}
+                      className="px-2.5 py-1 bg-white/10 hover:bg-white/20 text-indigo-200 hover:text-white rounded-lg text-xs font-semibold transition-all cursor-pointer border border-white/10 flex items-center gap-1.5"
+                    >
+                      <CheckSquare className="h-3.5 w-3.5 text-indigo-300" />
+                      <span>เลือกทั้งหมวด ({catItems.length})</span>
+                    </button>
+                  )}
                   <span className="px-3 py-1 bg-white/10 backdrop-blur-xs text-xs font-bold rounded-full text-indigo-200 border border-white/10">
                     {catItems.length} รายการ
                   </span>
@@ -953,15 +1296,50 @@ export default function Catalog({
                 {catItems.map((product) => {
                   const isLow = product.quantity <= product.minStock && product.quantity > 0;
                   const isOut = product.quantity === 0;
+                  const isSelectedForPrint = selectedProductCodes.has(product.code);
 
                   return (
                     <div
                       key={product.code}
-                      className="group bg-slate-50/50 hover:bg-white rounded-xl border border-slate-200/80 hover:border-indigo-300 hover:shadow-md transition-all duration-200 p-3.5 flex flex-col justify-between"
+                      onClick={() => {
+                        if (printScope === 'SELECTED_ITEMS') {
+                          toggleProductForPrint(product.code);
+                        }
+                      }}
+                      className={`group relative rounded-xl border transition-all duration-200 p-3.5 flex flex-col justify-between ${
+                        printScope === 'SELECTED_ITEMS' ? 'cursor-pointer' : ''
+                      } ${
+                        printScope === 'SELECTED_ITEMS' && !isSelectedForPrint
+                          ? 'bg-slate-50/40 border-slate-200/60 opacity-60 hover:opacity-100'
+                          : isSelectedForPrint && printScope === 'SELECTED_ITEMS'
+                          ? 'bg-indigo-50/30 border-indigo-400 shadow-md ring-2 ring-indigo-500/20'
+                          : 'bg-slate-50/50 hover:bg-white border-slate-200/80 hover:border-indigo-300 hover:shadow-md'
+                      }`}
                     >
                       <div>
                         {/* Material Image Frame */}
                         <div className="relative w-full aspect-4/3 bg-slate-100 rounded-lg overflow-hidden border border-slate-200/60 mb-3 group-hover:shadow-xs transition-all">
+                          {/* Selection Checkbox for Printing */}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleProductForPrint(product.code);
+                            }}
+                            className={`absolute top-2 left-2 z-10 p-1.5 rounded-lg backdrop-blur-xs transition-all cursor-pointer flex items-center gap-1 font-bold text-[10px] ${
+                              isSelectedForPrint
+                                ? 'bg-indigo-600 text-white shadow-md ring-2 ring-indigo-300'
+                                : 'bg-slate-900/70 hover:bg-slate-900 text-slate-200 border border-white/20 opacity-80 group-hover:opacity-100'
+                            }`}
+                            title={isSelectedForPrint ? "ยกเลิกเลือกพิมพ์" : "เลือกพิมพ์รายการนี้"}
+                          >
+                            {isSelectedForPrint ? (
+                              <CheckSquare className="h-3.5 w-3.5 text-white shrink-0" />
+                            ) : (
+                              <Square className="h-3.5 w-3.5 text-slate-300 shrink-0" />
+                            )}
+                            <span>{isSelectedForPrint ? 'เลือกพิมพ์' : 'ไม่พิมพ์'}</span>
+                          </button>
                           {product.imageUrl ? (
                             <img
                               src={product.imageUrl}
