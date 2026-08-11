@@ -35,7 +35,15 @@ export default function Dashboard({ products, transactions, onNavigateToTab, onS
           <h2 id="dashboard-heading" className="text-lg sm:text-xl font-bold text-slate-900">ภาพรวมสโตร์และคลังพัสดุหอพัก</h2>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">สรุปสถานะพัสดุคงเหลือ จุดสั่งซื้อ และรายการเคลื่อนไหวแบบเรียลไทม์</p>
         </div>
-        <div className="flex gap-2.5 w-full sm:w-auto shrink-0">
+        <div className="flex flex-wrap gap-2.5 w-full sm:w-auto shrink-0">
+          <button
+            id="btn-shortcut-catalog"
+            onClick={() => onNavigateToTab('catalog')}
+            className="flex-1 sm:flex-initial flex items-center justify-center gap-2 px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs sm:text-sm font-semibold shadow-xs cursor-pointer transition-all border border-slate-200 active:scale-95"
+          >
+            <BookOpen className="h-4.5 w-4.5 text-indigo-600 shrink-0" />
+            <span>แคตตาล็อกวัสดุ</span>
+          </button>
           <button
             id="btn-shortcut-intake"
             onClick={() => onNavigateToTab('intake')}

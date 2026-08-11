@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { LayoutDashboard, Package, ArrowUpRight, ArrowDownRight, RefreshCcw, LogOut, Menu, X, Warehouse, FileText, AlertCircle, Database, Users, Tags, ChevronLeft, ChevronRight } from 'lucide-react';
+import { LayoutDashboard, Package, ArrowUpRight, ArrowDownRight, RefreshCcw, LogOut, Menu, X, Warehouse, FileText, AlertCircle, Database, Users, Tags, ChevronLeft, ChevronRight, BookOpen } from 'lucide-react';
 import { User, Product, Transaction, Category } from './types';
 import { INITIAL_PRODUCTS, INITIAL_TRANSACTIONS, INITIAL_CATEGORIES } from './data/mockData';
 import Login from './components/Login';
@@ -16,6 +16,7 @@ import Logs from './components/Logs';
 import UsersManagement from './components/UsersManagement';
 import CategoriesManagement from './components/CategoriesManagement';
 import Reports from './components/Reports';
+import Catalog from './components/Catalog';
 import FirebaseConfig from './components/FirebaseConfig';
 import {
   initFirebaseConnection,
@@ -625,6 +626,7 @@ export default function App() {
   const navItems = [
     { id: 'dashboard', label: 'แผงควบคุมหลัก', icon: LayoutDashboard },
     { id: 'inventory', label: 'ทะเบียนคลังพัสดุ', icon: Package },
+    { id: 'catalog', label: 'แคตตาล็อกวัสดุอุปกรณ์', icon: BookOpen },
     { id: 'categories', label: 'หมวดหมู่อุปกรณ์', icon: Tags },
     { id: 'intake', label: 'นำเข้าพัสดุ', icon: ArrowUpRight },
     { id: 'withdraw', label: 'เบิกจ่ายพัสดุ', icon: ArrowDownRight },
@@ -1013,6 +1015,15 @@ export default function App() {
               products={products}
               transactions={transactions}
               categories={categoriesList}
+            />
+          )}
+
+          {activeTab === 'catalog' && (
+            <Catalog
+              products={products}
+              categories={categories}
+              categoriesList={categoriesList}
+              currentUser={currentUser}
             />
           )}
 
