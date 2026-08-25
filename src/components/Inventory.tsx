@@ -4,7 +4,7 @@
  */
 
 import React, { useState } from 'react';
-import { Search, Filter, AlertTriangle, AlertCircle, ShoppingBag, Plus, Minus, Grid, List, Edit2, Trash2, Folder, ExternalLink, UploadCloud, CheckCircle2 } from 'lucide-react';
+import { Search, Filter, AlertTriangle, AlertCircle, ShoppingBag, Plus, Minus, Grid, List, Edit2, Trash2, Folder, ExternalLink, UploadCloud, CheckCircle2, Sliders } from 'lucide-react';
 import { Product, User, Category } from '../types';
 import { uploadImageToGoogleDrive } from '../utils/googleDriveUpload';
 import { getGoogleDriveSettings } from '../utils/firebase';
@@ -43,6 +43,7 @@ export default function Inventory({
   const [editProductName, setEditProductName] = useState('');
   const [editProductCategory, setEditProductCategory] = useState('');
   const [editProductUnit, setEditProductUnit] = useState('');
+  const [editProductQuantity, setEditProductQuantity] = useState<number>(0);
   const [editProductMinStock, setEditProductMinStock] = useState<number>(5);
   const [editProductBuilding, setEditProductBuilding] = useState('');
   const [editProductLocation, setEditProductLocation] = useState('');
@@ -125,31 +126,42 @@ export default function Inventory({
   };
 
   const handleOpenEditModal = (product: Product) => {
+    if (currentUser.role !== 'Admin' && currentUser.role !== 'Staff') {
+      alert('⚠️ เฉพาะผู้ดูแลระบบ (Admin) หรือเจ้าหน้าที่ (Staff) เท่านั้นที่ได้รับสิทธิ์ในการแก้ไขข้อมูล');
+      return;
+    }
     setEditProductCode(product.code);
     setEditProductName(product.name);
     setEditProductCategory(product.category);
     setEditProductUnit(product.unit);
+    setEditProductQuantity(product.quantity);
     setEditProductMinStock(product.minStock);
     setEditProductBuilding(product.building || '');
     setEditProductLocation(product.location || '');
     setEditProductImageUrl(product.imageUrl || '');
+    setEditUploadStatus(null);
     setIsEditModalOpen(true);
   };
 
   const handleSaveEdit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (currentUser.role !== 'Admin' && currentUser.role !== 'Staff') {
+      alert('⚠️ เฉพาะผู้ดูแลระบบ (Admin) หรือเจ้าหน้าที่ (Staff) เท่านั้นที่มีสิทธิ์บันทึกการแก้ไขข้อมูล');
+      return;
+    }
     if (!editProductName.trim() || !editProductUnit.trim()) {
       return;
     }
+    const currentProd = products.find(p => p.code === editProductCode);
     const updatedProduct: Product = {
       code: editProductCode,
       name: editProductName.trim(),
       category: editProductCategory,
       unit: editProductUnit.trim(),
-      minStock: editProductMinStock,
+      quantity: currentUser.role === 'Admin' ? Math.max(0, Number(editProductQuantity) || 0) : (currentProd?.quantity ?? 0),
+      minStock: Math.max(0, Number(editProductMinStock) || 0),
       building: editProductBuilding.trim() || undefined,
       location: editProductLocation.trim() || undefined,
-      quantity: products.find(p => p.code === editProductCode)?.quantity || 0,
       imageUrl: editProductImageUrl.trim() ? convertGoogleDriveLink(editProductImageUrl.trim()) : undefined,
       updatedAt: new Date().toISOString()
     };
@@ -198,22 +210,34 @@ export default function Inventory({
             <h2 className="text-xl font-bold text-slate-900">ทะเบียนพัสดุและสต็อกคงเหลือ</h2>
             <p className="text-sm text-slate-500 mt-1">สืบค้นรายการอุปกรณ์ทั้งหมด ตรวจสอบระดับสต็อก และจัดการเบิกจ่ายด่วน</p>
           </div>
-          {/* Toggle View Mode */}
-          <div className="flex bg-slate-100 p-1 rounded-xl">
+          <div className="flex items-center gap-2.5">
             <button
-              onClick={() => setViewMode('TABLE')}
-              className={`p-2 rounded-lg cursor-pointer transition-all ${viewMode === 'TABLE' ? 'bg-white shadow text-indigo-600' : 'text-slate-400'}`}
-              title="แสดงผลแบบตาราง"
+              type="button"
+              onClick={() => onNavigateToTab('thresholds')}
+              className="px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs"
+              title="ไปที่หน้าตั้งค่าเกณฑ์แจ้งเตือนพัสดุขั้นต่ำ"
             >
-              <List className="h-4 w-4" />
+              <Sliders className="h-4 w-4 text-amber-600" />
+              <span>ตั้งค่าเกณฑ์แจ้งเตือน</span>
             </button>
-            <button
-              onClick={() => setViewMode('GRID')}
-              className={`p-2 rounded-lg cursor-pointer transition-all ${viewMode === 'GRID' ? 'bg-white shadow text-indigo-600' : 'text-slate-400'}`}
-              title="แสดงผลแบบกล่องการ์ด"
-            >
-              <Grid className="h-4 w-4" />
-            </button>
+
+            {/* Toggle View Mode */}
+            <div className="flex bg-slate-100 p-1 rounded-xl">
+              <button
+                onClick={() => setViewMode('TABLE')}
+                className={`p-2 rounded-lg cursor-pointer transition-all ${viewMode === 'TABLE' ? 'bg-white shadow text-indigo-600' : 'text-slate-400'}`}
+                title="แสดงผลแบบตาราง"
+              >
+                <List className="h-4 w-4" />
+              </button>
+              <button
+                onClick={() => setViewMode('GRID')}
+                className={`p-2 rounded-lg cursor-pointer transition-all ${viewMode === 'GRID' ? 'bg-white shadow text-indigo-600' : 'text-slate-400'}`}
+                title="แสดงผลแบบกล่องการ์ด"
+              >
+                <Grid className="h-4 w-4" />
+              </button>
+            </div>
           </div>
         </div>
 
@@ -385,25 +409,25 @@ export default function Inventory({
                           >
                             <Minus className="h-4 w-4" />
                           </button>
+                          {(currentUser.role === 'Admin' || currentUser.role === 'Staff') && (
+                            <button
+                              id={`btn-edit-act-${item.code}`}
+                              onClick={() => handleOpenEditModal(item)}
+                              className="p-2 bg-blue-50 hover:bg-blue-600 hover:text-white text-blue-600 rounded-xl cursor-pointer transition-colors"
+                              title="แก้ไขชื่อ/ข้อมูลพัสดุ และจุดแจ้งเตือน"
+                            >
+                              <Edit2 className="h-4 w-4" />
+                            </button>
+                          )}
                           {currentUser.role === 'Admin' && (
-                            <>
-                              <button
-                                id={`btn-edit-act-${item.code}`}
-                                onClick={() => handleOpenEditModal(item)}
-                                className="p-2 bg-blue-50 hover:bg-blue-600 hover:text-white text-blue-600 rounded-xl cursor-pointer transition-colors"
-                                title="แก้ไขชื่อ/ข้อมูลพัสดุ"
-                              >
-                                <Edit2 className="h-4 w-4" />
-                              </button>
-                              <button
-                                id={`btn-delete-act-${item.code}`}
-                                onClick={() => handleOpenDeleteConfirm(item)}
-                                className="p-2 bg-rose-50 hover:bg-rose-600 hover:text-white text-rose-600 rounded-xl cursor-pointer transition-colors"
-                                title="ลบข้อมูลพัสดุออกจากระบบ"
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </button>
-                            </>
+                            <button
+                              id={`btn-delete-act-${item.code}`}
+                              onClick={() => handleOpenDeleteConfirm(item)}
+                              className="p-2 bg-rose-50 hover:bg-rose-600 hover:text-white text-rose-600 rounded-xl cursor-pointer transition-colors"
+                              title="ลบข้อมูลพัสดุออกจากระบบ"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
                           )}
                         </div>
                       </td>
@@ -486,22 +510,24 @@ export default function Inventory({
                         เบิกจ่าย
                       </button>
                     </div>
-                    {currentUser.role === 'Admin' && (
+                    {(currentUser.role === 'Admin' || currentUser.role === 'Staff') && (
                       <div className="flex gap-2">
                         <button
                           id={`grid-btn-edit-${item.code}`}
                           onClick={() => handleOpenEditModal(item)}
                           className="flex-1 py-1 bg-blue-50 hover:bg-blue-600 text-blue-600 hover:text-white rounded-lg text-[10px] font-bold cursor-pointer transition-colors text-center flex items-center justify-center gap-1"
                         >
-                          <Edit2 className="h-3 w-3" /> แก้ไขข้อมูล
+                          <Edit2 className="h-3 w-3" /> แก้ไขข้อมูล / จุดเตือน
                         </button>
-                        <button
-                          id={`grid-btn-delete-${item.code}`}
-                          onClick={() => handleOpenDeleteConfirm(item)}
-                          className="flex-1 py-1 bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white rounded-lg text-[10px] font-bold cursor-pointer transition-colors text-center flex items-center justify-center gap-1"
-                        >
-                          <Trash2 className="h-3 w-3" /> ลบรายการ
-                        </button>
+                        {currentUser.role === 'Admin' && (
+                          <button
+                            id={`grid-btn-delete-${item.code}`}
+                            onClick={() => handleOpenDeleteConfirm(item)}
+                            className="flex-1 py-1 bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white rounded-lg text-[10px] font-bold cursor-pointer transition-colors text-center flex items-center justify-center gap-1"
+                          >
+                            <Trash2 className="h-3 w-3" /> ลบรายการ
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -592,18 +618,60 @@ export default function Inventory({
                 return null;
               })()}
 
-              {/* Min Stock */}
-              <div>
-                <label htmlFor="edit-product-minstock" className="block text-xs font-semibold text-slate-600 mb-1">เกณฑ์แจ้งเตือนสต็อกต่ำสุด</label>
-                <input
-                  id="edit-product-minstock"
-                  type="number"
-                  required
-                  min="0"
-                  value={editProductMinStock}
-                  onChange={(e) => setEditProductMinStock(Number(e.target.value))}
-                  className="block w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 text-sm font-semibold"
-                />
+              {/* Stock Quantity & Min Stock Alert */}
+              <div className="p-3.5 bg-indigo-50/70 border border-indigo-100 rounded-xl space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-900">
+                    <span className="h-2 w-2 rounded-full bg-indigo-600"></span>
+                    {currentUser.role === 'Admin' ? '🛡️ สิทธิ์ Admin: ปรับยอดสต็อก & จุดเตือน' : '✨ สิทธิ์ Staff: แก้ไขจุดแจ้งเตือนพัสดุขั้นต่ำได้'}
+                  </span>
+                  <span className="text-[11px] text-indigo-600 font-medium">
+                    {currentUser.role === 'Admin' ? 'โหมดผู้ดูแลระบบ' : 'โหมดเจ้าหน้าที่'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {/* Stock Quantity */}
+                  <div>
+                    <label htmlFor="edit-product-quantity" className="block text-xs font-semibold text-slate-700 mb-1">
+                      จำนวนคงเหลือในคลัง ({editProductUnit || 'หน่วย'})
+                    </label>
+                    <input
+                      id="edit-product-quantity"
+                      type="number"
+                      required
+                      min="0"
+                      disabled={currentUser.role !== 'Admin'}
+                      value={editProductQuantity}
+                      onChange={(e) => setEditProductQuantity(Number(e.target.value))}
+                      className={`block w-full px-4 py-2.5 rounded-xl text-slate-900 text-sm font-bold transition-all ${
+                        currentUser.role === 'Admin'
+                          ? 'bg-white border border-indigo-200 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500'
+                          : 'bg-slate-100 border border-slate-200 text-slate-500 cursor-not-allowed'
+                      }`}
+                    />
+                    <p className="text-[10px] text-slate-400 mt-1">
+                      {currentUser.role === 'Admin' ? 'ปรับปรุงยอดสต็อก/จำนวนนำเข้าโดยตรง' : '🔒 ปรับยอดผ่านหน้านำเข้า/เบิกจ่าย หรือติดต่อ Admin'}
+                    </p>
+                  </div>
+
+                  {/* Min Stock Alert */}
+                  <div>
+                    <label htmlFor="edit-product-minstock" className="block text-xs font-semibold text-slate-700 mb-1">
+                      จุดแจ้งเตือนพัสดุขั้นต่ำ ({editProductUnit || 'หน่วย'}) <span className="text-amber-600 font-bold">*</span>
+                    </label>
+                    <input
+                      id="edit-product-minstock"
+                      type="number"
+                      required
+                      min="0"
+                      value={editProductMinStock}
+                      onChange={(e) => setEditProductMinStock(Number(e.target.value))}
+                      className="block w-full px-4 py-2.5 bg-white border-2 border-amber-300 rounded-xl text-slate-900 text-sm font-bold focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 shadow-xs"
+                    />
+                    <p className="text-[10px] text-amber-600 mt-1 font-medium">⚡ แจ้งเตือนเมื่อสต็อกต่ำกว่าหรือเท่ากับค่านี้</p>
+                  </div>
+                </div>
               </div>
 
               {/* Building & Location */}

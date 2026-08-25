@@ -4,7 +4,7 @@
  */
 
 import React, { useState } from 'react';
-import { Package, Inbox, AlertTriangle, XCircle, ArrowUpRight, ArrowDownRight, RefreshCcw, Bell, Database, Sparkles, BookOpen, X, FileSpreadsheet } from 'lucide-react';
+import { Package, Inbox, AlertTriangle, XCircle, ArrowUpRight, ArrowDownRight, RefreshCcw, Bell, Database, Sparkles, BookOpen, X, FileSpreadsheet, Sliders } from 'lucide-react';
 import { Product, Transaction, User } from '../types';
 
 interface DashboardProps {
@@ -123,9 +123,20 @@ export default function Dashboard({ products, transactions, onNavigateToTab, onS
               <Bell className="h-5 w-5 text-amber-500" />
               <h3 className="font-bold text-slate-900">แจ้งเตือนระดับคลังพัสดุวิกฤต</h3>
             </div>
-            <span className="px-2.5 py-1 bg-amber-50 text-amber-800 text-xs font-semibold rounded-full border border-amber-200">
-              ควรจัดหาเพิ่ม
-            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onNavigateToTab('thresholds')}
+                className="px-2.5 py-1 bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold rounded-lg border border-amber-300 flex items-center gap-1.5 transition-colors cursor-pointer"
+                title="คลิกเพื่อจัดการและแก้ไขจุดแจ้งเตือนพัสดุขั้นต่ำ"
+              >
+                <Sliders className="h-3.5 w-3.5" />
+                <span>ตั้งค่าเกณฑ์</span>
+              </button>
+              <span className="px-2.5 py-1 bg-amber-50 text-amber-800 text-xs font-semibold rounded-full border border-amber-200">
+                ควรจัดหาเพิ่ม
+              </span>
+            </div>
           </div>
 
           <div className="p-2">

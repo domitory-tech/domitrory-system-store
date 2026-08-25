@@ -28,7 +28,13 @@ import {
   CheckSquare,
   Square,
   ListChecks,
-  Check
+  Check,
+  Plus,
+  Minus,
+  ShoppingBag,
+  ArrowDownLeft,
+  ArrowUpRight,
+  AlertCircle
 } from 'lucide-react';
 import { Product, Category, User as UserType } from '../types';
 
@@ -37,6 +43,26 @@ interface CatalogProps {
   categories: Category[];
   categoriesList: string[];
   currentUser: UserType;
+  onIntake?: (data: {
+    code: string;
+    name: string;
+    category: string;
+    quantity: number;
+    minStock: number;
+    unit: string;
+    imageBase64?: string;
+    imageName?: string;
+    note?: string;
+    building?: string;
+    location?: string;
+  }) => void;
+  onWithdraw?: (data: {
+    code: string;
+    quantity: number;
+    recipient: string;
+    note?: string;
+    operator?: string;
+  }) => void;
 }
 
 export default function Catalog({
@@ -44,6 +70,8 @@ export default function Catalog({
   categories,
   categoriesList,
   currentUser,
+  onIntake,
+  onWithdraw,
 }: CatalogProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('ALL');
@@ -54,6 +82,102 @@ export default function Catalog({
 
   // A4 Print & HTML Export Preview Modal
   const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
+
+  // Quick Action Modals (Intake / Withdraw from Catalog)
+  const [intakeModalProduct, setIntakeModalProduct] = useState<Product | null>(null);
+  const [intakeQuantity, setIntakeQuantity] = useState<number | ''>(1);
+  const [intakeMinStock, setIntakeMinStock] = useState<number>(0);
+  const [intakeNote, setIntakeNote] = useState<string>('');
+
+  const [withdrawModalProduct, setWithdrawModalProduct] = useState<Product | null>(null);
+  const [withdrawQuantity, setWithdrawQuantity] = useState<number | ''>(1);
+  const [withdrawRecipient, setWithdrawRecipient] = useState<string>('');
+  const [withdrawNote, setWithdrawNote] = useState<string>('');
+  const [withdrawOperator, setWithdrawOperator] = useState<string>(currentUser?.fullName || '');
+
+  // Toast Notification Message
+  const [toastMsg, setToastMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const showToast = (type: 'success' | 'error', text: string) => {
+    setToastMsg({ type, text });
+    setTimeout(() => {
+      setToastMsg(null);
+    }, 4500);
+  };
+
+  const handleOpenIntakeModal = (prod: Product, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    setIntakeModalProduct(prod);
+    setIntakeQuantity(1);
+    setIntakeMinStock(prod.minStock ?? 0);
+    setIntakeNote('นำเข้าพัสดุผ่านหน้าแคตตาล็อก');
+  };
+
+  const handleOpenWithdrawModal = (prod: Product, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    setWithdrawModalProduct(prod);
+    setWithdrawQuantity(prod.quantity > 0 ? 1 : 0);
+    setWithdrawRecipient('');
+    setWithdrawNote('');
+    setWithdrawOperator(currentUser?.fullName || 'เจ้าหน้าที่พัสดุหอพัก');
+  };
+
+  const handleConfirmIntake = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!intakeModalProduct) return;
+    const qty = Number(intakeQuantity);
+    if (!qty || qty <= 0) {
+      showToast('error', 'กรุณาระบุจำนวนที่ต้องการนำเข้าให้มากกว่า 0');
+      return;
+    }
+
+    if (onIntake) {
+      onIntake({
+        code: intakeModalProduct.code,
+        name: intakeModalProduct.name,
+        category: intakeModalProduct.category,
+        quantity: qty,
+        minStock: Number(intakeMinStock),
+        unit: intakeModalProduct.unit,
+        imageBase64: intakeModalProduct.imageUrl,
+        note: intakeNote.trim() || 'นำเข้าพัสดุผ่านหน้าแคตตาล็อก',
+        building: intakeModalProduct.building,
+        location: intakeModalProduct.location,
+      });
+      showToast('success', `✅ นำเข้าพัสดุสำเร็จ: เพิ่ม "${intakeModalProduct.name}" จำนวน +${qty} ${intakeModalProduct.unit} เรียบร้อยแล้ว`);
+    }
+    setIntakeModalProduct(null);
+  };
+
+  const handleConfirmWithdraw = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!withdrawModalProduct) return;
+    const qty = Number(withdrawQuantity);
+    if (!qty || qty <= 0) {
+      showToast('error', 'กรุณาระบุจำนวนที่ต้องการเบิกให้มากกว่า 0');
+      return;
+    }
+    if (qty > withdrawModalProduct.quantity) {
+      showToast('error', `จำนวนที่เบิก (${qty} ${withdrawModalProduct.unit}) เกินจำนวนคงเหลือในสต็อก (${withdrawModalProduct.quantity} ${withdrawModalProduct.unit})`);
+      return;
+    }
+    if (!withdrawRecipient.trim()) {
+      showToast('error', 'กรุณากรอกชื่อผู้ขอเบิก / แผนก / ห้องพัก');
+      return;
+    }
+
+    if (onWithdraw) {
+      onWithdraw({
+        code: withdrawModalProduct.code,
+        quantity: qty,
+        recipient: withdrawRecipient.trim(),
+        note: withdrawNote.trim() || 'เบิกจ่ายผ่านหน้าแคตตาล็อก',
+        operator: withdrawOperator.trim() || currentUser.fullName
+      });
+      showToast('success', `✅ เบิกจ่ายพัสดุสำเร็จ: เบิก "${withdrawModalProduct.name}" จำนวน ${qty} ${withdrawModalProduct.unit} ให้แก่ ${withdrawRecipient.trim()} เรียบร้อยแล้ว`);
+    }
+    setWithdrawModalProduct(null);
+  };
 
   // Today Date formatted for Thailand
   const todayFormatted = new Date().toLocaleDateString('th-TH', {
@@ -1425,6 +1549,34 @@ export default function Catalog({
                             </span>
                           </div>
                         )}
+
+                        {/* Quick Action Buttons: เบิก และ นำเข้า */}
+                        <div className="pt-2.5 mt-1 border-t border-slate-200/70 grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={(e) => handleOpenWithdrawModal(product, e)}
+                            disabled={isOut}
+                            className={`py-2 px-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs ${
+                              isOut
+                                ? 'bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed'
+                                : 'bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white border border-indigo-200 hover:border-indigo-600 hover:shadow-xs active:scale-95'
+                            }`}
+                            title={isOut ? 'พัสดุหมดคลัง ไม่สามารถเบิกได้' : 'คลิกเพื่อเปิดหน้าต่างเบิกพัสดุนี้'}
+                          >
+                            <ArrowUpRight className="h-3.5 w-3.5" />
+                            <span>เบิก</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={(e) => handleOpenIntakeModal(product, e)}
+                            className="py-2 px-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-200 hover:border-emerald-600 hover:shadow-xs active:scale-95 transition-all cursor-pointer shadow-2xs"
+                            title="คลิกเพื่อเปิดหน้าต่างนำเข้าพัสดุนี้"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                            <span>นำเข้า</span>
+                          </button>
+                        </div>
                       </div>
                     </div>
                   );
@@ -1497,6 +1649,401 @@ export default function Catalog({
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* INTAKE POPUP MODAL */}
+      {intakeModalProduct && (
+        <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl border border-slate-200 animate-scale-up my-auto">
+            {/* Header */}
+            <div className="p-4 bg-gradient-to-r from-emerald-700 to-teal-800 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 bg-white/20 rounded-xl">
+                  <Plus className="h-5 w-5 text-white" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm sm:text-base leading-tight">นำเข้าพัสดุ / เพิ่มสต็อก</h3>
+                  <p className="text-[11px] text-emerald-100">บันทึกรับพัสดุเข้าคลังสโตร์จากหน้าแคตตาล็อก</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIntakeModalProduct(null)}
+                className="p-1.5 text-white/80 hover:text-white hover:bg-white/10 rounded-lg transition-colors cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmIntake} className="p-5 space-y-4">
+              {/* Product Info Card Summary */}
+              <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center gap-3.5">
+                <div className="w-14 h-14 bg-white rounded-lg border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
+                  {intakeModalProduct.imageUrl ? (
+                    <img
+                      src={intakeModalProduct.imageUrl}
+                      alt={intakeModalProduct.name}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <Package className="h-6 w-6 text-slate-400" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 mb-0.5">
+                    <span className="px-1.5 py-0.5 bg-indigo-50 border border-indigo-100 text-indigo-700 font-mono text-[10px] font-bold rounded">
+                      {intakeModalProduct.code}
+                    </span>
+                    <span className="text-[11px] text-slate-500 truncate">
+                      {intakeModalProduct.category}
+                    </span>
+                  </div>
+                  <h4 className="font-bold text-slate-900 text-xs sm:text-sm truncate">
+                    {intakeModalProduct.name}
+                  </h4>
+                  <div className="flex items-center gap-3 text-[11px] text-slate-600 mt-1">
+                    <span>คงเหลือปัจจุบัน: <strong className="text-slate-900 font-extrabold">{intakeModalProduct.quantity} {intakeModalProduct.unit}</strong></span>
+                    {(intakeModalProduct.building || intakeModalProduct.location) && (
+                      <span className="text-slate-400">| 📍 {intakeModalProduct.building || ''} {intakeModalProduct.location || ''}</span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Quantity Input */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-slate-700">
+                  จำนวนที่นำเข้า ({intakeModalProduct.unit}) <span className="text-rose-500">*</span>
+                </label>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIntakeQuantity(prev => Math.max(1, (Number(prev) || 1) - 1))}
+                    className="p-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold cursor-pointer transition-colors"
+                  >
+                    <Minus className="h-4 w-4" />
+                  </button>
+                  <input
+                    type="number"
+                    required
+                    min="1"
+                    value={intakeQuantity}
+                    onChange={(e) => setIntakeQuantity(e.target.value !== '' ? Number(e.target.value) : '')}
+                    className="flex-1 px-4 py-2.5 bg-slate-50 border-2 border-emerald-500/40 rounded-xl text-center text-base font-extrabold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                    placeholder="ระบุจำนวน..."
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setIntakeQuantity(prev => (Number(prev) || 0) + 1)}
+                    className="p-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold cursor-pointer transition-colors"
+                  >
+                    <Plus className="h-4 w-4" />
+                  </button>
+                </div>
+
+                {/* Quick Add Pills */}
+                <div className="flex items-center gap-1.5 pt-1">
+                  <span className="text-[10px] text-slate-400 font-medium">เพิ่มด่วน:</span>
+                  {[5, 10, 20, 50].map(val => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setIntakeQuantity(prev => (Number(prev) || 0) + val)}
+                      className="px-2 py-0.5 bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 text-slate-600 rounded-md text-[11px] font-semibold transition-colors cursor-pointer"
+                    >
+                      +{val}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Real-time Math Summary Preview */}
+              <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-xl flex items-center justify-between text-xs">
+                <div className="text-emerald-800">
+                  <span className="text-[11px] block text-emerald-600">คำนวณยอดสต็อก:</span>
+                  <strong>{intakeModalProduct.quantity}</strong> + <strong>{Number(intakeQuantity) || 0}</strong>
+                </div>
+                <div className="text-right">
+                  <span className="text-[11px] block text-emerald-600 font-medium">ยอดคงเหลือใหม่</span>
+                  <span className="text-base font-extrabold text-emerald-700">
+                    {intakeModalProduct.quantity + (Number(intakeQuantity) || 0)} {intakeModalProduct.unit}
+                  </span>
+                </div>
+              </div>
+
+              {/* Threshold minStock (Admin / Staff editable) */}
+              {(currentUser.role === 'Admin' || currentUser.role === 'Staff') && (
+                <div className="space-y-1">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    จุดแจ้งเตือนพัสดุขั้นต่ำ ({intakeModalProduct.unit})
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={intakeMinStock}
+                    onChange={(e) => setIntakeMinStock(Number(e.target.value) || 0)}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                    placeholder="เตือนเมื่อเหลือเท่ากับหรือน้อยกว่า..."
+                  />
+                </div>
+              )}
+
+              {/* Note / Reference */}
+              <div className="space-y-1">
+                <label className="block text-xs font-semibold text-slate-700">
+                  หมายเหตุ / เอกสารอ้างอิง
+                </label>
+                <input
+                  type="text"
+                  value={intakeNote}
+                  onChange={(e) => setIntakeNote(e.target.value)}
+                  placeholder="เช่น ใบส่งของเลขที่..., ซื้อเพิ่มจากร้าน..., บริจาค"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                />
+              </div>
+
+              {/* Buttons */}
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setIntakeModalProduct(null)}
+                  className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-md shadow-emerald-600/20 transition-all cursor-pointer flex items-center gap-1.5 active:scale-95"
+                >
+                  <Check className="h-4 w-4" />
+                  <span>ยืนยันนำเข้าพัสดุ (+{Number(intakeQuantity) || 0} {intakeModalProduct.unit})</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* WITHDRAW POPUP MODAL */}
+      {withdrawModalProduct && (
+        <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl border border-slate-200 animate-scale-up my-auto">
+            {/* Header */}
+            <div className="p-4 bg-gradient-to-r from-indigo-700 to-indigo-900 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 bg-white/20 rounded-xl">
+                  <ArrowUpRight className="h-5 w-5 text-white" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm sm:text-base leading-tight">เบิกจ่ายพัสดุอุปกรณ์</h3>
+                  <p className="text-[11px] text-indigo-100">บันทึกตัดสต็อกและส่งมอบพัสดุจากหน้าแคตตาล็อก</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWithdrawModalProduct(null)}
+                className="p-1.5 text-white/80 hover:text-white hover:bg-white/10 rounded-lg transition-colors cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmWithdraw} className="p-5 space-y-4">
+              {/* Product Info Card Summary */}
+              <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center gap-3.5">
+                <div className="w-14 h-14 bg-white rounded-lg border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
+                  {withdrawModalProduct.imageUrl ? (
+                    <img
+                      src={withdrawModalProduct.imageUrl}
+                      alt={withdrawModalProduct.name}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <Package className="h-6 w-6 text-slate-400" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 mb-0.5">
+                    <span className="px-1.5 py-0.5 bg-indigo-50 border border-indigo-100 text-indigo-700 font-mono text-[10px] font-bold rounded">
+                      {withdrawModalProduct.code}
+                    </span>
+                    <span className="text-[11px] text-slate-500 truncate">
+                      {withdrawModalProduct.category}
+                    </span>
+                  </div>
+                  <h4 className="font-bold text-slate-900 text-xs sm:text-sm truncate">
+                    {withdrawModalProduct.name}
+                  </h4>
+                  <div className="flex items-center gap-3 text-[11px] text-slate-600 mt-1">
+                    <span>คงเหลือในคลัง: <strong className={withdrawModalProduct.quantity === 0 ? 'text-rose-600 font-extrabold' : 'text-slate-900 font-extrabold'}>{withdrawModalProduct.quantity} {withdrawModalProduct.unit}</strong></span>
+                    {(withdrawModalProduct.building || withdrawModalProduct.location) && (
+                      <span className="text-slate-400">| 📍 {withdrawModalProduct.building || ''} {withdrawModalProduct.location || ''}</span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Out of Stock Warning */}
+              {withdrawModalProduct.quantity === 0 ? (
+                <div className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-center space-y-1.5">
+                  <AlertCircle className="h-6 w-6 text-rose-500 mx-auto" />
+                  <p className="text-xs font-bold text-rose-800">พัสดุรายการนี้หมดคลัง ไม่สามารถทำรายการเบิกได้</p>
+                  <p className="text-[11px] text-rose-600">กรุณาทำรายการนำเข้าพัสดุเพื่อเพิ่มยอดคงเหลือก่อนเบิก</p>
+                </div>
+              ) : (
+                <>
+                  {/* Quantity Input */}
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-slate-700">
+                      จำนวนที่ต้องการเบิก ({withdrawModalProduct.unit}) <span className="text-rose-500">*</span>
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setWithdrawQuantity(prev => Math.max(1, (Number(prev) || 1) - 1))}
+                        className="p-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold cursor-pointer transition-colors"
+                      >
+                        <Minus className="h-4 w-4" />
+                      </button>
+                      <input
+                        type="number"
+                        required
+                        min="1"
+                        max={withdrawModalProduct.quantity}
+                        value={withdrawQuantity}
+                        onChange={(e) => setWithdrawQuantity(e.target.value !== '' ? Number(e.target.value) : '')}
+                        className="flex-1 px-4 py-2.5 bg-slate-50 border-2 border-indigo-500/40 rounded-xl text-center text-base font-extrabold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                        placeholder="ระบุจำนวน..."
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setWithdrawQuantity(prev => Math.min(withdrawModalProduct.quantity, (Number(prev) || 0) + 1))}
+                        className="p-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold cursor-pointer transition-colors"
+                      >
+                        <Plus className="h-4 w-4" />
+                      </button>
+                    </div>
+
+                    {/* Quick Selection Buttons */}
+                    <div className="flex items-center justify-between pt-1 text-[11px]">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-slate-400 font-medium">เบิกด่วน:</span>
+                        {[1, 2, 5].filter(v => v <= withdrawModalProduct.quantity).map(val => (
+                          <button
+                            key={val}
+                            type="button"
+                            onClick={() => setWithdrawQuantity(val)}
+                            className="px-2 py-0.5 bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 text-slate-600 rounded-md font-semibold transition-colors cursor-pointer"
+                          >
+                            {val}
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setWithdrawQuantity(withdrawModalProduct.quantity)}
+                        className="px-2.5 py-0.5 bg-indigo-50 text-indigo-700 font-bold rounded-md hover:bg-indigo-100 transition-colors cursor-pointer"
+                      >
+                        เบิกทั้งหมด ({withdrawModalProduct.quantity})
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Real-time Math Summary Preview */}
+                  <div className="p-3 bg-indigo-50/70 border border-indigo-200 rounded-xl flex items-center justify-between text-xs">
+                    <div className="text-indigo-900">
+                      <span className="text-[11px] block text-indigo-600">คำนวณยอดสต็อก:</span>
+                      <strong>{withdrawModalProduct.quantity}</strong> - <strong>{Number(withdrawQuantity) || 0}</strong>
+                    </div>
+                    <div className="text-right">
+                      <span className="text-[11px] block text-indigo-600 font-medium">ยอดคงเหลือหลังเบิก</span>
+                      <span className={`text-base font-extrabold ${Math.max(0, withdrawModalProduct.quantity - (Number(withdrawQuantity) || 0)) <= withdrawModalProduct.minStock ? 'text-amber-600' : 'text-indigo-700'}`}>
+                        {Math.max(0, withdrawModalProduct.quantity - (Number(withdrawQuantity) || 0))} {withdrawModalProduct.unit}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Recipient Input */}
+                  <div className="space-y-1">
+                    <label className="block text-xs font-bold text-slate-700">
+                      ผู้ขอเบิก / แผนก / ห้องพัก <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={withdrawRecipient}
+                      onChange={(e) => setWithdrawRecipient(e.target.value)}
+                      placeholder="เช่น อ.สมชาย (หอพักชาย 1), ช่างประจำอาคาร, ห้อง 304"
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                    />
+                  </div>
+
+                  {/* Purpose / Note */}
+                  <div className="space-y-1">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      วัตถุประสงค์ / หมายเหตุการเบิก
+                    </label>
+                    <input
+                      type="text"
+                      value={withdrawNote}
+                      onChange={(e) => setWithdrawNote(e.target.value)}
+                      placeholder="เช่น ซ่อมก๊อกน้ำห้องน้ำรวมชั้น 2, เตรียมงานกิจกรรมหอพัก"
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                    />
+                  </div>
+
+                  {/* Operator */}
+                  <div className="p-2.5 bg-slate-50 rounded-xl text-[11px] text-slate-500 flex items-center justify-between">
+                    <span>ผู้บันทึกรายการ:</span>
+                    <strong className="text-slate-800 font-semibold">{currentUser.fullName} ({currentUser.role})</strong>
+                  </div>
+                </>
+              )}
+
+              {/* Buttons */}
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setWithdrawModalProduct(null)}
+                  className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                >
+                  ยกเลิก
+                </button>
+                {withdrawModalProduct.quantity > 0 && (
+                  <button
+                    type="submit"
+                    className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-md shadow-indigo-600/20 transition-all cursor-pointer flex items-center gap-1.5 active:scale-95"
+                  >
+                    <Check className="h-4 w-4" />
+                    <span>ยืนยันการเบิกจ่าย (-{Number(withdrawQuantity) || 0} {withdrawModalProduct.unit})</span>
+                  </button>
+                )}
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* TOAST FEEDBACK BANNER */}
+      {toastMsg && (
+        <div className={`fixed bottom-6 right-6 z-50 px-4 py-3 rounded-xl shadow-xl border text-xs sm:text-sm font-bold flex items-center gap-2 animate-bounce-short ${
+          toastMsg.type === 'success'
+            ? 'bg-emerald-900 text-white border-emerald-700 shadow-emerald-950/20'
+            : 'bg-rose-900 text-white border-rose-700 shadow-rose-950/20'
+        }`}>
+          {toastMsg.type === 'success' ? (
+            <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
+          ) : (
+            <AlertCircle className="h-4 w-4 text-rose-400 shrink-0" />
+          )}
+          <span>{toastMsg.text}</span>
+          <button
+            onClick={() => setToastMsg(null)}
+            className="ml-2 text-white/70 hover:text-white"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 

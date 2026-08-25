@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { LayoutDashboard, Package, ArrowUpRight, ArrowDownRight, RefreshCcw, LogOut, Menu, X, Warehouse, FileText, AlertCircle, Database, Users, Tags, ChevronLeft, ChevronRight, BookOpen } from 'lucide-react';
+import { LayoutDashboard, Package, ArrowUpRight, ArrowDownRight, RefreshCcw, LogOut, Menu, X, Warehouse, FileText, AlertCircle, Database, Users, Tags, ChevronLeft, ChevronRight, BookOpen, Sliders } from 'lucide-react';
 import { User, Product, Transaction, Category } from './types';
 import { INITIAL_PRODUCTS, INITIAL_TRANSACTIONS, INITIAL_CATEGORIES } from './data/mockData';
 import Login from './components/Login';
@@ -17,6 +17,7 @@ import UsersManagement from './components/UsersManagement';
 import CategoriesManagement from './components/CategoriesManagement';
 import Reports from './components/Reports';
 import Catalog from './components/Catalog';
+import ThresholdSettings from './components/ThresholdSettings';
 import FirebaseConfig from './components/FirebaseConfig';
 import {
   initFirebaseConnection,
@@ -24,6 +25,7 @@ import {
   saveProduct,
   deleteProductFromDb,
   saveTransaction,
+  deleteTransactionFromDb,
   saveUser,
   deleteUserFromDb,
   saveCategory,
@@ -343,17 +345,24 @@ export default function App() {
     location?: string;
   }) => {
     const timestamp = new Date().toISOString().replace('T', ' ').substring(0, 19);
+    const isStaffOrAdmin = currentUser?.role === 'Admin' || currentUser?.role === 'Staff';
     
     // อัปเดตพัสดุ
     let updatedProduct: Product;
     const prevItem = products.find(p => p.code === data.code);
     const prevQty = prevItem ? prevItem.quantity : 0;
-    const newQty = prevQty + data.quantity;
+    const newQty = prevQty + (data.quantity > 0 ? data.quantity : 0);
     
     if (prevItem) {
       updatedProduct = {
         ...prevItem,
+        name: isStaffOrAdmin && data.name ? data.name : prevItem.name,
+        category: isStaffOrAdmin && data.category ? data.category : prevItem.category,
         quantity: newQty,
+        minStock: (isStaffOrAdmin && data.minStock !== undefined) ? data.minStock : (data.minStock !== undefined ? data.minStock : prevItem.minStock),
+        unit: isStaffOrAdmin && data.unit ? data.unit : prevItem.unit,
+        building: (isStaffOrAdmin && data.building) ? data.building : (prevItem.building || data.building),
+        location: (isStaffOrAdmin && data.location) ? data.location : (prevItem.location || data.location),
         updatedAt: timestamp,
         imageUrl: data.imageBase64 || prevItem.imageUrl
       };
@@ -362,7 +371,7 @@ export default function App() {
         code: data.code,
         name: data.name,
         category: data.category,
-        quantity: data.quantity,
+        quantity: Math.max(0, data.quantity),
         minStock: data.minStock,
         unit: data.unit,
         imageUrl: data.imageBase64 || undefined,
@@ -371,20 +380,6 @@ export default function App() {
         location: data.location
       };
     }
-
-    const newTx: Transaction = {
-      id: `TX-IN-${Date.now()}`,
-      code: data.code,
-      productName: prevItem ? prevItem.name : data.name,
-      category: prevItem ? prevItem.category : data.category,
-      type: 'INTAKE',
-      quantity: data.quantity,
-      prevQuantity: prevQty,
-      newQuantity: newQty,
-      operator: currentUser?.fullName || 'ผู้ดูแลระบบทั่วไป',
-      note: data.note,
-      timestamp: timestamp
-    };
 
     setProducts((prev) => {
       const idx = prev.findIndex(p => p.code === data.code);
@@ -397,14 +392,35 @@ export default function App() {
       }
     });
 
-    setTransactions((prev) => [newTx, ...prev]);
+    // If quantity > 0, generate intake transaction
+    let newTx: Transaction | null = null;
+    if (data.quantity > 0) {
+      newTx = {
+        id: `TX-IN-${Date.now()}`,
+        code: data.code,
+        productName: prevItem ? prevItem.name : data.name,
+        category: prevItem ? prevItem.category : data.category,
+        type: 'INTAKE',
+        quantity: data.quantity,
+        prevQuantity: prevQty,
+        newQuantity: newQty,
+        operator: currentUser?.fullName || 'ผู้ดูแลระบบทั่วไป',
+        note: data.note,
+        timestamp: timestamp
+      };
+      setTransactions((prev) => [newTx!, ...prev]);
+    }
 
     setIsSyncing(true);
     setSyncError(null);
     try {
       await saveProduct(updatedProduct);
-      await saveTransaction(newTx);
-      setSyncSuccessMessage('บันทึกนำเข้าพัสดุลง Firebase สำเร็จ!');
+      if (newTx) {
+        await saveTransaction(newTx);
+        setSyncSuccessMessage('บันทึกนำเข้าพัสดุลง Firebase สำเร็จ!');
+      } else {
+        setSyncSuccessMessage('บันทึกการปรับปรุงจุดแจ้งเตือนพัสดุลง Firebase สำเร็จ!');
+      }
       setTimeout(() => setSyncSuccessMessage(''), 3000);
     } catch (err: any) {
       setSyncError('เกิดข้อผิดพลาดในการบันทึกข้อมูลลง Firebase: ' + err.message);
@@ -475,6 +491,122 @@ export default function App() {
       setTimeout(() => setSyncSuccessMessage(''), 3000);
     } catch (err: any) {
       setSyncError('เกิดข้อผิดพลาดในการแก้ไขข้อมูล: ' + err.message);
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  // แก้ไขจุดแจ้งเตือนหรือรายละเอียดพัสดุพร้อมกันหลายรายการ (Batch Update)
+  const handleBatchUpdateProducts = async (updatedList: Product[]) => {
+    if (updatedList.length === 0) return;
+    const updatedMap = new Map(updatedList.map(p => [p.code, p]));
+    setProducts(prev => prev.map(p => updatedMap.get(p.code) || p));
+
+    setIsSyncing(true);
+    setSyncError(null);
+    try {
+      for (const p of updatedList) {
+        await saveProduct(p);
+      }
+      setSyncSuccessMessage(`อัปเดตข้อมูลพัสดุ ${updatedList.length} รายการลง Firebase สำเร็จ!`);
+      setTimeout(() => setSyncSuccessMessage(''), 3500);
+    } catch (err: any) {
+      setSyncError('เกิดข้อผิดพลาดในการอัปเดตข้อมูลเป็นกลุ่ม: ' + err.message);
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  // แก้ไขรายการประวัติและยอดนำเข้า/เบิกจ่าย (เฉพาะ Admin)
+  const handleUpdateTransaction = async (oldTx: Transaction, updatedTx: Transaction) => {
+    if (currentUser?.role !== 'Admin') {
+      alert('⚠️ เฉพาะผู้ดูแลระบบ (Admin) เท่านั้นที่สามารถแก้ไขรายการประวัติและยอดนำเข้าได้');
+      return;
+    }
+
+    const timestamp = new Date().toISOString().replace('T', ' ').substring(0, 19);
+    const diff = updatedTx.quantity - oldTx.quantity;
+    
+    // Find target product to recalculate stock
+    const targetProduct = products.find(p => p.code === updatedTx.code);
+    let updatedProduct: Product | null = null;
+
+    if (targetProduct) {
+      const stockAdjustment = updatedTx.type === 'INTAKE' ? diff : -diff;
+      const newStockQty = Math.max(0, targetProduct.quantity + stockAdjustment);
+      
+      updatedProduct = {
+        ...targetProduct,
+        quantity: newStockQty,
+        updatedAt: timestamp
+      };
+    }
+
+    // Update transactions state
+    setTransactions(prev => prev.map(t => (t.id === updatedTx.id ? {
+      ...updatedTx,
+      newQuantity: updatedProduct ? updatedProduct.quantity : updatedTx.newQuantity
+    } : t)));
+
+    if (updatedProduct) {
+      setProducts(prev => prev.map(p => (p.code === updatedProduct!.code ? updatedProduct! : p)));
+    }
+
+    setIsSyncing(true);
+    setSyncError(null);
+    try {
+      await saveTransaction(updatedTx);
+      if (updatedProduct) {
+        await saveProduct(updatedProduct);
+      }
+      setSyncSuccessMessage(`แก้ไขรายการ ${updatedTx.id} และปรับปรุงยอดคลังใน Firebase สำเร็จ!`);
+      setTimeout(() => setSyncSuccessMessage(''), 3500);
+    } catch (err: any) {
+      setSyncError('เกิดข้อผิดพลาดในการแก้ไขรายการ: ' + err.message);
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  // ลบรายการประวัติและคืนยอดสต็อก (เฉพาะ Admin)
+  const handleDeleteTransaction = async (txToDelete: Transaction, revertStock: boolean = true) => {
+    if (currentUser?.role !== 'Admin') {
+      alert('⚠️ เฉพาะผู้ดูแลระบบ (Admin) เท่านั้นที่สามารถลบรายการได้');
+      return;
+    }
+
+    const timestamp = new Date().toISOString().replace('T', ' ').substring(0, 19);
+    const targetProduct = products.find(p => p.code === txToDelete.code);
+    let updatedProduct: Product | null = null;
+
+    if (revertStock && targetProduct) {
+      const stockAdjustment = txToDelete.type === 'INTAKE' ? -txToDelete.quantity : txToDelete.quantity;
+      const newStockQty = Math.max(0, targetProduct.quantity + stockAdjustment);
+      
+      updatedProduct = {
+        ...targetProduct,
+        quantity: newStockQty,
+        updatedAt: timestamp
+      };
+    }
+
+    setTransactions(prev => prev.filter(t => t.id !== txToDelete.id));
+
+    if (updatedProduct) {
+      setProducts(prev => prev.map(p => (p.code === updatedProduct!.code ? updatedProduct! : p)));
+    }
+
+    setIsSyncing(true);
+    setSyncError(null);
+    try {
+      await deleteTransactionFromDb(txToDelete.id);
+      if (updatedProduct) {
+        await saveProduct(updatedProduct);
+      }
+      setSyncSuccessMessage(`ลบรายการ ${txToDelete.id} และปรับปรุงยอดคลังใน Firebase สำเร็จ!`);
+      setTimeout(() => setSyncSuccessMessage(''), 3500);
+    } catch (err: any) {
+      setSyncError('เกิดข้อผิดพลาดในการลบรายการ: ' + err.message);
     } finally {
       setIsSyncing(false);
     }
@@ -626,6 +758,7 @@ export default function App() {
   const navItems = [
     { id: 'dashboard', label: 'แผงควบคุมหลัก', icon: LayoutDashboard },
     { id: 'inventory', label: 'ทะเบียนคลังพัสดุ', icon: Package },
+    { id: 'thresholds', label: 'ตั้งค่าแจ้งเตือนขั้นต่ำ', icon: Sliders },
     { id: 'catalog', label: 'แคตตาล็อกวัสดุอุปกรณ์', icon: BookOpen },
     { id: 'categories', label: 'หมวดหมู่อุปกรณ์', icon: Tags },
     { id: 'intake', label: 'นำเข้าพัสดุ', icon: ArrowUpRight },
@@ -969,6 +1102,18 @@ export default function App() {
             />
           )}
 
+          {activeTab === 'thresholds' && (
+            <ThresholdSettings
+              products={products}
+              categories={categories}
+              categoriesList={categoriesList}
+              currentUser={currentUser}
+              onUpdateProduct={handleEditProduct}
+              onBatchUpdateProducts={handleBatchUpdateProducts}
+              onSelectProductForIntake={handleSelectProductForIntake}
+            />
+          )}
+
           {activeTab === 'categories' && (
             <CategoriesManagement
               categories={categories}
@@ -987,6 +1132,7 @@ export default function App() {
               categoriesData={categories}
               currentUser={currentUser}
               onAddTransaction={handleProcessIntake}
+              onUpdateProduct={handleEditProduct}
               selectedProductCode={selectedProductCode}
               clearSelectedProductCode={() => setSelectedProductCode('')}
             />
@@ -1007,6 +1153,10 @@ export default function App() {
             <Logs
               transactions={transactions}
               categories={categoriesList}
+              products={products}
+              currentUser={currentUser}
+              onUpdateTransaction={handleUpdateTransaction}
+              onDeleteTransaction={handleDeleteTransaction}
             />
           )}
 
@@ -1024,6 +1174,8 @@ export default function App() {
               categories={categories}
               categoriesList={categoriesList}
               currentUser={currentUser}
+              onIntake={handleProcessIntake}
+              onWithdraw={handleProcessWithdraw}
             />
           )}
 

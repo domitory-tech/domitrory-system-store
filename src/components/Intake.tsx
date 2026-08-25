@@ -27,11 +27,12 @@ interface IntakeProps {
     building?: string;
     location?: string;
   }) => void;
+  onUpdateProduct?: (product: Product) => void;
   selectedProductCode: string;
   clearSelectedProductCode: () => void;
 }
 
-export default function Intake({ products, categories, categoriesData = [], currentUser, onAddTransaction, selectedProductCode, clearSelectedProductCode }: IntakeProps) {
+export default function Intake({ products, categories, categoriesData = [], currentUser, onAddTransaction, onUpdateProduct, selectedProductCode, clearSelectedProductCode }: IntakeProps) {
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [category, setCategory] = useState('');
@@ -257,11 +258,73 @@ export default function Intake({ products, categories, categoriesData = [], curr
     fileInputRef.current?.click();
   };
 
+  const canEditThreshold = currentUser.role === 'Admin' || currentUser.role === 'Staff';
+
+  // Function to save only metadata / minStock threshold without adding intake quantity
+  const handleSaveMetadataOnly = (e?: React.MouseEvent | React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!code.trim()) {
+      setAlertMsg({ type: 'error', text: 'กรุณากรอกหรือระบุรหัสพัสดุ' });
+      return;
+    }
+    if (!canEditThreshold) {
+      setAlertMsg({ type: 'error', text: 'เฉพาะผู้ดูแลระบบ (Admin) หรือเจ้าหน้าที่ (Staff) เท่านั้นที่มีสิทธิ์แก้ไขจุดแจ้งเตือนพัสดุขั้นต่ำ' });
+      return;
+    }
+
+    const finalMinStock = Number(minStock !== '' ? minStock : 0);
+    const currentProd = existingProduct || products.find(p => p.code === code.trim().toUpperCase());
+
+    if (onUpdateProduct && currentProd) {
+      const updated: Product = {
+        ...currentProd,
+        name: name.trim() || currentProd.name,
+        category: category || currentProd.category,
+        minStock: finalMinStock,
+        unit: unit.trim() || currentProd.unit,
+        building: building.trim() || undefined,
+        location: location.trim() || undefined,
+        imageUrl: imageBase64 || currentProd.imageUrl,
+        updatedAt: new Date().toISOString()
+      };
+      onUpdateProduct(updated);
+    } else {
+      onAddTransaction({
+        code: code.trim().toUpperCase(),
+        name: name.trim() || (currentProd ? currentProd.name : ''),
+        category: category || (currentProd ? currentProd.category : categories[0] || 'ทั่วไป'),
+        quantity: 0,
+        minStock: finalMinStock,
+        unit: unit.trim() || (currentProd ? currentProd.unit : 'ชิ้น'),
+        imageBase64: imageBase64 || currentProd?.imageUrl,
+        imageName: imageFile?.name || undefined,
+        note: note.trim() || 'อัปเดตจุดแจ้งเตือนพัสดุขั้นต่ำ',
+        building: building.trim() || undefined,
+        location: location.trim() || undefined
+      });
+    }
+
+    setAlertMsg({
+      type: 'success',
+      text: `✅ ปรับปรุงจุดแจ้งเตือนพัสดุขั้นต่ำของ ${name || code} เป็น ${finalMinStock} ${unit} เรียบร้อยแล้ว (ไม่เพิ่มยอดสต็อก)`
+    });
+
+    setTimeout(() => {
+      setAlertMsg(null);
+    }, 5000);
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!code.trim()) return;
+    
+    // If quantity is empty or 0 and user is Admin/Staff with existing item, save metadata only
     if (!quantity || Number(quantity) <= 0) {
-      setAlertMsg({ type: 'error', text: 'กรุณากรอกจำนวนที่ต้องการนำเข้าให้ถูกต้อง' });
+      if (isExisting && canEditThreshold) {
+        handleSaveMetadataOnly();
+        return;
+      }
+      setAlertMsg({ type: 'error', text: 'กรุณากรอกจำนวนที่ต้องการนำเข้าให้ถูกต้อง หรือหากต้องการแก้เฉพาะจุดเตือนต้องเป็นสิทธิ์ Admin/Staff' });
       return;
     }
 
@@ -281,7 +344,7 @@ export default function Intake({ products, categories, categoriesData = [], curr
 
     setAlertMsg({
       type: 'success',
-      text: `นำเข้าพัสดุสำเร็จ: เพิ่มรายการ ${name || 'อุปกรณ์เดิม'} จำนวน ${quantity} ${unit} เรียบร้อยแล้ว`
+      text: `นำเข้าพัสดุสำเร็จ: เพิ่มรายการ ${name || 'อุปกรณ์เดิม'} จำนวน ${quantity} ${unit} (จุดเตือนขั้นต่ำ: ${minStock || 0} ${unit}) เรียบร้อยแล้ว`
     });
 
     // ล้างค่าฟอร์ม
@@ -358,15 +421,22 @@ export default function Intake({ products, categories, categoriesData = [], curr
 
             {/* Quantity */}
             <div>
-              <label htmlFor="intake-quantity" className="block text-sm font-semibold text-slate-700 mb-1.5">จำนวนที่นำเข้า</label>
+              <label htmlFor="intake-quantity" className="block text-sm font-semibold text-slate-700 mb-1.5 flex items-center justify-between">
+                <span>จำนวนที่นำเข้า {isExisting ? <span className="text-xs font-normal text-slate-400">(ไม่บังคับ)</span> : <span className="text-rose-500 font-bold">*</span>}</span>
+                {isExisting && canEditThreshold && (
+                  <span className="text-[11px] font-medium text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                    เว้นว่างได้หากแก้ไขเฉพาะจุดเตือน
+                  </span>
+                )}
+              </label>
               <input
                 id="intake-quantity"
                 type="number"
-                required
-                min="1"
+                required={!isExisting}
+                min="0"
                 value={quantity}
                 onChange={(e) => setQuantity(e.target.value !== '' ? Number(e.target.value) : '')}
-                placeholder="กรอกจำนวนตัวเลข..."
+                placeholder={isExisting ? 'กรอกเพื่อเพิ่มสต็อก (หรือเว้นว่างหากแก้เฉพาะจุดเตือน)' : 'กรอกจำนวนตัวเลข...'}
                 className="block w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all text-sm font-semibold"
               />
             </div>
@@ -392,10 +462,12 @@ export default function Intake({ products, categories, categoriesData = [], curr
 
           {/* Expandable form section: For new products or editable items */}
           <div id="dynamic-fields" className="space-y-5 border-t border-slate-100 pt-5">
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-2">
-              <span className="w-1.5 h-3 bg-indigo-600 rounded-full inline-block"></span>
-              ข้อมูลจำเพาะอุปกรณ์พัสดุ {isExisting ? '(ดึงข้อมูลอัตโนมัติ)' : '(สินค้าใหม่)'}
-            </h3>
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <span className="w-1.5 h-3 bg-indigo-600 rounded-full inline-block"></span>
+                ข้อมูลจำเพาะอุปกรณ์พัสดุ {isExisting ? '(ดึงข้อมูลอัตโนมัติ)' : '(สินค้าใหม่)'}
+              </h3>
+            </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               {/* Product Name */}
@@ -405,7 +477,7 @@ export default function Intake({ products, categories, categoriesData = [], curr
                   id="intake-product-name"
                   type="text"
                   required
-                  disabled={isExisting}
+                  disabled={isExisting && !canEditThreshold}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="กรอกชื่ออุปกรณ์..."
@@ -419,7 +491,7 @@ export default function Intake({ products, categories, categoriesData = [], curr
                 <select
                   id="intake-category"
                   required
-                  disabled={isExisting}
+                  disabled={isExisting && !canEditThreshold}
                   value={category}
                   onChange={(e) => handleCategoryChange(e.target.value)}
                   className="block w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all text-sm disabled:opacity-75 disabled:text-slate-500 cursor-pointer"
@@ -434,33 +506,49 @@ export default function Intake({ products, categories, categoriesData = [], curr
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               {/* Alert Threshold (Min Stock) */}
-              <div>
-                <label htmlFor="intake-min-stock" className="block text-sm font-semibold text-slate-700 mb-1.5">จุดแจ้งเตือนพัสดุขั้นต่ำ</label>
+              <div className="p-3.5 bg-amber-50/50 border border-amber-200/80 rounded-2xl">
+                <div className="flex justify-between items-center mb-1.5">
+                  <label htmlFor="intake-min-stock" className="block text-sm font-bold text-amber-950">จุดแจ้งเตือนพัสดุขั้นต่ำ</label>
+                </div>
                 <input
                   id="intake-min-stock"
                   type="number"
                   required
-                  disabled={isExisting}
+                  min="0"
+                  disabled={isExisting && !canEditThreshold}
                   value={minStock}
                   onChange={(e) => setMinStock(e.target.value !== '' ? Number(e.target.value) : '')}
                   placeholder="เตือนเมื่อจำนวนเท่ากับหรือน้อยกว่า..."
-                  className="block w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all text-sm disabled:opacity-75 disabled:text-slate-500"
+                  className={`block w-full px-4 py-3 rounded-xl transition-all text-sm font-bold ${
+                    isExisting && !canEditThreshold
+                      ? 'bg-slate-100 border border-slate-200 text-slate-500 disabled:opacity-75'
+                      : 'bg-white border-2 border-amber-300 text-slate-900 focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 shadow-xs'
+                  }`}
                 />
+                <div className="mt-2">
+                  <p className="text-[11px] text-slate-500">
+                    {isExisting && !canEditThreshold
+                      ? '🔒 เฉพาะผู้ดูแลระบบ (Admin) หรือ Staff เท่านั้นที่ได้รับอนุญาตให้แก้ไขเกณฑ์แจ้งเตือน'
+                      : '⚡ ระบบจะแสดงสัญญาณเตือนเมื่อจำนวนคงเหลือลดลงถึงหรือต่ำกว่าค่านี้'}
+                  </p>
+                </div>
               </div>
 
               {/* Unit Type */}
-              <div>
-                <label htmlFor="intake-unit" className="block text-sm font-semibold text-slate-700 mb-1.5">หน่วยนับ</label>
-                <input
-                  id="intake-unit"
-                  type="text"
-                  required
-                  disabled={isExisting}
-                  value={unit}
-                  onChange={(e) => setUnit(e.target.value)}
-                  placeholder="เช่น ชิ้น, ตัว, หลอด, รีม..."
-                  className="block w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all text-sm disabled:opacity-75 disabled:text-slate-500"
-                />
+              <div className="flex flex-col justify-between">
+                <div>
+                  <label htmlFor="intake-unit" className="block text-sm font-semibold text-slate-700 mb-1.5">หน่วยนับ</label>
+                  <input
+                    id="intake-unit"
+                    type="text"
+                    required
+                    disabled={isExisting && !canEditThreshold}
+                    value={unit}
+                    onChange={(e) => setUnit(e.target.value)}
+                    placeholder="เช่น ชิ้น, ตัว, หลอด, รีม..."
+                    className="block w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all text-sm disabled:opacity-75 disabled:text-slate-500"
+                  />
+                </div>
               </div>
             </div>
 
@@ -472,7 +560,7 @@ export default function Intake({ products, categories, categoriesData = [], curr
                   id="intake-building"
                   type="text"
                   required
-                  disabled={isExisting}
+                  disabled={isExisting && !canEditThreshold}
                   value={building}
                   onChange={(e) => setBuilding(e.target.value)}
                   placeholder="เช่น อาคารอำนวยการ, อาคารพัสดุกลาง, หอพักหญิง 1..."
@@ -487,7 +575,7 @@ export default function Intake({ products, categories, categoriesData = [], curr
                   id="intake-location"
                   type="text"
                   required
-                  disabled={isExisting}
+                  disabled={isExisting && !canEditThreshold}
                   value={location}
                   onChange={(e) => setLocation(e.target.value)}
                   placeholder="เช่น A05, B12, ชั้น 1 ตู้ซ้ายมือ..."
@@ -701,14 +789,48 @@ export default function Intake({ products, categories, categoriesData = [], curr
             <span className="font-semibold">ผู้ทำรายการ: {currentUser.fullName} ({currentUser.role})</span>
           </div>
 
-          {/* Submit Button */}
-          <button
-            id="btn-submit-intake"
-            type="submit"
-            className="w-full py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-semibold shadow-md shadow-emerald-100 hover:shadow-lg hover:shadow-emerald-200 transition-all cursor-pointer active:scale-98"
-          >
-            บันทึกการนำเข้าพัสดุ
-          </button>
+          {/* Submit Action Buttons */}
+          {isExisting && canEditThreshold ? (
+            <div className="flex flex-col sm:flex-row gap-3">
+              {quantity && Number(quantity) > 0 ? (
+                <>
+                  <button
+                    id="btn-submit-intake"
+                    type="submit"
+                    className="flex-1 py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold shadow-md shadow-emerald-100 hover:shadow-lg hover:shadow-emerald-200 transition-all cursor-pointer active:scale-98 flex items-center justify-center gap-2"
+                  >
+                    <Check className="h-5 w-5" />
+                    <span>บันทึกการนำเข้า (+{quantity} {unit}) และอัปเดตข้อมูล</span>
+                  </button>
+                  <button
+                    id="btn-save-threshold-only"
+                    type="button"
+                    onClick={handleSaveMetadataOnly}
+                    className="py-3.5 px-5 bg-amber-50 hover:bg-amber-100 border-2 border-amber-300 text-amber-800 rounded-xl font-bold transition-all cursor-pointer active:scale-98 text-sm shrink-0"
+                  >
+                    ⚡ บันทึกเฉพาะจุดเตือน (ไม่เพิ่มสต็อก)
+                  </button>
+                </>
+              ) : (
+                <button
+                  id="btn-submit-threshold-only"
+                  type="submit"
+                  className="w-full py-3.5 bg-gradient-to-r from-amber-500 to-indigo-600 hover:from-amber-600 hover:to-indigo-700 text-white rounded-xl font-bold shadow-md shadow-amber-100 hover:shadow-lg transition-all cursor-pointer active:scale-98 flex items-center justify-center gap-2 text-sm sm:text-base"
+                >
+                  <Check className="h-5 w-5" />
+                  <span>บันทึกการเปลี่ยนจุดแจ้งเตือนพัสดุขั้นต่ำ (ไม่เพิ่มยอดสต็อก)</span>
+                </button>
+              )}
+            </div>
+          ) : (
+            <button
+              id="btn-submit-intake"
+              type="submit"
+              className="w-full py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-semibold shadow-md shadow-emerald-100 hover:shadow-lg hover:shadow-emerald-200 transition-all cursor-pointer active:scale-98"
+            >
+              บันทึกการนำเข้าพัสดุ
+            </button>
+          )}
         </form>
       </div>
     </div>

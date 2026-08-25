@@ -4,31 +4,113 @@
  */
 
 import React, { useState } from 'react';
-import { Search, ArrowUpRight, ArrowDownRight, Filter, FileSpreadsheet, Calendar } from 'lucide-react';
-import { Transaction } from '../types';
+import { Search, ArrowUpRight, ArrowDownRight, Filter, Calendar, Edit2, Trash2, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { Transaction, Product, User } from '../types';
 
 interface LogsProps {
   transactions: Transaction[];
   categories: string[];
+  products?: Product[];
+  currentUser?: User | null;
+  onUpdateTransaction?: (oldTx: Transaction, updatedTx: Transaction) => void;
+  onDeleteTransaction?: (tx: Transaction) => void;
 }
 
-export default function Logs({ transactions, categories }: LogsProps) {
+export default function Logs({
+  transactions,
+  categories,
+  products = [],
+  currentUser,
+  onUpdateTransaction,
+  onDeleteTransaction
+}: LogsProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedType, setSelectedType] = useState<'ALL' | 'INTAKE' | 'WITHDRAW'>('ALL');
   const [selectedCategory, setSelectedCategory] = useState('ALL');
+
+  // Admin Edit Transaction modal states
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [editingTx, setEditingTx] = useState<Transaction | null>(null);
+  const [editQuantity, setEditQuantity] = useState<number>(0);
+  const [editOperator, setEditOperator] = useState('');
+  const [editRecipient, setEditRecipient] = useState('');
+  const [editNote, setEditNote] = useState('');
+
+  // Admin Delete Transaction modal states
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [deletingTx, setDeletingTx] = useState<Transaction | null>(null);
 
   // กรองรายการประวัติ
   const filteredLogs = transactions.filter(log => {
     const matchesSearch = log.productName.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           log.code.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           log.operator.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          (log.recipient && log.recipient.toLowerCase().includes(searchQuery.toLowerCase()));
+                          (log.recipient && log.recipient.toLowerCase().includes(searchQuery.toLowerCase())) ||
+                          (log.id && log.id.toLowerCase().includes(searchQuery.toLowerCase()));
 
     const matchesType = selectedType === 'ALL' || log.type === selectedType;
     const matchesCategory = selectedCategory === 'ALL' || log.category === selectedCategory;
 
     return matchesSearch && matchesType && matchesCategory;
   });
+
+  const handleOpenEdit = (tx: Transaction) => {
+    if (!currentUser || currentUser.role !== 'Admin') {
+      alert('⚠️ เฉพาะผู้ดูแลระบบ (Admin) เท่านั้นที่สามารถแก้ไขรายการประวัติและยอดนำเข้าได้');
+      return;
+    }
+    setEditingTx(tx);
+    setEditQuantity(tx.quantity);
+    setEditOperator(tx.operator);
+    setEditRecipient(tx.recipient || '');
+    setEditNote(tx.note || '');
+    setIsEditModalOpen(true);
+  };
+
+  const handleSaveEditTx = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingTx || !onUpdateTransaction) return;
+    if (editQuantity <= 0) {
+      alert('กรุณากรอกจำนวนที่มากกว่า 0');
+      return;
+    }
+
+    const updatedTx: Transaction = {
+      ...editingTx,
+      quantity: Number(editQuantity),
+      operator: editOperator.trim() || editingTx.operator,
+      recipient: editRecipient.trim() || undefined,
+      note: editNote.trim() || undefined
+    };
+
+    onUpdateTransaction(editingTx, updatedTx);
+    setIsEditModalOpen(false);
+    setEditingTx(null);
+  };
+
+  const handleOpenDelete = (tx: Transaction) => {
+    if (!currentUser || currentUser.role !== 'Admin') {
+      alert('⚠️ เฉพาะผู้ดูแลระบบ (Admin) เท่านั้นที่สามารถลบรายการได้');
+      return;
+    }
+    setDeletingTx(tx);
+    setIsDeleteModalOpen(true);
+  };
+
+  const handleConfirmDelete = () => {
+    if (!deletingTx || !onDeleteTransaction) return;
+    onDeleteTransaction(deletingTx);
+    setIsDeleteModalOpen(false);
+    setDeletingTx(null);
+  };
+
+  // Find product for stock impact preview in modal
+  const targetProduct = editingTx ? products.find(p => p.code === editingTx.code) : null;
+  const currentStock = targetProduct ? targetProduct.quantity : 0;
+  const diff = editingTx ? editQuantity - editingTx.quantity : 0;
+  const projectedStock = editingTx
+    ? (editingTx.type === 'INTAKE' ? currentStock + diff : currentStock - diff)
+    : currentStock;
 
   return (
     <div id="logs-tab-content" className="space-y-6">
@@ -39,11 +121,19 @@ export default function Logs({ transactions, categories }: LogsProps) {
             <h2 className="text-xl font-bold text-slate-900">ประวัติการเคลื่อนไหวพัสดุ (Transaction Logs)</h2>
             <p className="text-sm text-slate-500 mt-1">สมุดบันทึกรายการนำเข้า-เบิกจ่ายทั้งหมดแบบละเอียด ตรวจสอบย้อนหลังได้ทันที</p>
           </div>
-          {/* Real-time Firebase Status badge */}
-          <span className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-50 text-indigo-700 text-xs font-bold rounded-lg border border-indigo-200 shadow-sm">
-            <span className="h-2 w-2 bg-indigo-500 rounded-full animate-pulse"></span>
-            ซิงค์ฐานข้อมูล Cloud Firestore เรียบร้อย
-          </span>
+          {/* Admin Mode Badge */}
+          <div className="flex items-center gap-2">
+            {currentUser?.role === 'Admin' && (
+              <span className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 text-amber-800 text-xs font-bold rounded-lg border border-amber-200 shadow-sm">
+                <span className="h-2 w-2 bg-amber-500 rounded-full"></span>
+                สิทธิ์ Admin: แก้ไขจำนวนนำเข้า & ประวัติได้
+              </span>
+            )}
+            <span className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-50 text-indigo-700 text-xs font-bold rounded-lg border border-indigo-200 shadow-sm">
+              <span className="h-2 w-2 bg-indigo-500 rounded-full animate-pulse"></span>
+              ซิงค์ฐานข้อมูล Cloud Firestore
+            </span>
+          </div>
         </div>
 
         {/* Filters and Inputs */}
@@ -118,6 +208,9 @@ export default function Logs({ transactions, categories }: LogsProps) {
                   <th className="p-4">ผู้ทำรายการ</th>
                   <th className="p-4">ผู้รับพัสดุ</th>
                   <th className="p-4">วัน-เวลาบันทึก</th>
+                  {currentUser?.role === 'Admin' && (
+                    <th className="p-4 text-center pr-6">จัดการ (Admin)</th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -184,6 +277,30 @@ export default function Logs({ transactions, categories }: LogsProps) {
                     <td className="p-4 text-slate-400 text-xs font-medium whitespace-nowrap">
                       {log.timestamp}
                     </td>
+
+                    {/* Admin Action Buttons */}
+                    {currentUser?.role === 'Admin' && (
+                      <td className="p-4 text-center pr-6">
+                        <div className="flex items-center justify-center gap-1.5">
+                          <button
+                            id={`logs-edit-btn-${log.id}`}
+                            onClick={() => handleOpenEdit(log)}
+                            className="p-1.5 bg-blue-50 hover:bg-blue-600 text-blue-600 hover:text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+                            title="แก้ไขจำนวนและรายละเอียดรายการ (Admin)"
+                          >
+                            <Edit2 className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            id={`logs-del-btn-${log.id}`}
+                            onClick={() => handleOpenDelete(log)}
+                            className="p-1.5 bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+                            title="ลบรายการและคืนยอดสต็อก (Admin)"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -191,6 +308,169 @@ export default function Logs({ transactions, categories }: LogsProps) {
           </div>
         )}
       </div>
+
+      {/* ADMIN EDIT TRANSACTION MODAL */}
+      {isEditModalOpen && editingTx && (
+        <div id="admin-edit-tx-modal" className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-4 z-50 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden animate-in zoom-in-95 duration-200">
+            <div className="bg-gradient-to-r from-blue-600 to-indigo-700 p-5 text-white flex items-center justify-between">
+              <div>
+                <h3 className="font-bold text-base flex items-center gap-2">
+                  <Edit2 className="h-5 w-5" /> แก้ไขรายการ {editingTx.type === 'INTAKE' ? 'นำเข้าพัสดุ' : 'เบิกจ่ายพัสดุ'}
+                </h3>
+                <p className="text-xs text-blue-100 mt-0.5 font-mono">{editingTx.id}</p>
+              </div>
+              <span className="text-[11px] bg-white/20 px-2.5 py-1 rounded-full font-bold">
+                Admin Only
+              </span>
+            </div>
+
+            <form onSubmit={handleSaveEditTx} className="p-6 space-y-4">
+              {/* Product Info Card */}
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-1 text-xs">
+                <p className="font-bold text-slate-800 text-sm">{editingTx.code} - {editingTx.productName}</p>
+                <p className="text-slate-500">หมวดหมู่: {editingTx.category}</p>
+                <p className="text-slate-500">วันเวลาที่ทำรายการเดิม: {editingTx.timestamp}</p>
+              </div>
+
+              {/* Quantity Input */}
+              <div className="space-y-1.5">
+                <label htmlFor="edit-tx-qty" className="block text-xs font-bold text-slate-700">
+                  แก้ไขจำนวนที่{editingTx.type === 'INTAKE' ? 'นำเข้า' : 'เบิกจ่าย'} (เดิม: {editingTx.quantity})
+                </label>
+                <input
+                  id="edit-tx-qty"
+                  type="number"
+                  required
+                  min="1"
+                  value={editQuantity}
+                  onChange={(e) => setEditQuantity(Number(e.target.value))}
+                  className="block w-full px-4 py-2.5 bg-white border-2 border-indigo-300 rounded-xl text-slate-900 font-bold text-base focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+                />
+              </div>
+
+              {/* Live Stock Impact Calculation */}
+              <div className="p-3 bg-indigo-50/70 border border-indigo-100 rounded-xl space-y-1 text-xs">
+                <p className="font-bold text-indigo-900 flex items-center gap-1.5">
+                  <CheckCircle2 className="h-4 w-4 text-indigo-600" />
+                  การคำนวณผลกระทบต่อยอดสต็อกคงเหลือปัจจุบัน:
+                </p>
+                <div className="flex justify-between items-center text-slate-700 pt-1">
+                  <span>ยอดคลังปัจจุบัน: <strong>{currentStock}</strong></span>
+                  <span>ผลต่างจำนวน: <strong>{diff >= 0 ? `+${diff}` : diff}</strong></span>
+                  <span className="text-indigo-700 font-bold">สต็อกใหม่: <strong>{projectedStock}</strong></span>
+                </div>
+              </div>
+
+              {/* Operator */}
+              <div className="space-y-1">
+                <label htmlFor="edit-tx-operator" className="block text-xs font-semibold text-slate-700">
+                  ผู้ทำรายการ
+                </label>
+                <input
+                  id="edit-tx-operator"
+                  type="text"
+                  required
+                  value={editOperator}
+                  onChange={(e) => setEditOperator(e.target.value)}
+                  className="block w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 text-sm"
+                />
+              </div>
+
+              {/* Recipient (If Withdraw) */}
+              {editingTx.type === 'WITHDRAW' && (
+                <div className="space-y-1">
+                  <label htmlFor="edit-tx-recipient" className="block text-xs font-semibold text-slate-700">
+                    ผู้รับพัสดุ / หน่วยงาน
+                  </label>
+                  <input
+                    id="edit-tx-recipient"
+                    type="text"
+                    value={editRecipient}
+                    onChange={(e) => setEditRecipient(e.target.value)}
+                    className="block w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 text-sm"
+                  />
+                </div>
+              )}
+
+              {/* Note */}
+              <div className="space-y-1">
+                <label htmlFor="edit-tx-note" className="block text-xs font-semibold text-slate-700">
+                  หมายเหตุ / เหตุผลการแก้ไข
+                </label>
+                <input
+                  id="edit-tx-note"
+                  type="text"
+                  value={editNote}
+                  onChange={(e) => setEditNote(e.target.value)}
+                  placeholder="เช่น ปรับแก้จำนวนคลาดเคลื่อน..."
+                  className="block w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 text-sm"
+                />
+              </div>
+
+              {/* Actions */}
+              <div className="flex gap-3 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setIsEditModalOpen(false)}
+                  className="flex-1 py-2.5 border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-xl font-semibold transition-all cursor-pointer text-sm"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-semibold shadow-md shadow-indigo-100 hover:shadow-lg transition-all cursor-pointer text-sm"
+                >
+                  บันทึกการแก้ไข
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ADMIN DELETE TRANSACTION MODAL */}
+      {isDeleteModalOpen && deletingTx && (
+        <div id="admin-delete-tx-modal" className="fixed inset-0 bg-slate-900/60 flex items-center justify-center p-4 z-50 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="bg-white rounded-2xl border border-rose-100 shadow-2xl max-w-md w-full overflow-hidden animate-in zoom-in-95 duration-200">
+            <div className="bg-rose-50 p-5 text-rose-800 border-b border-rose-100 flex items-start gap-3">
+              <AlertTriangle className="h-6 w-6 text-rose-600 shrink-0 mt-0.5" />
+              <div>
+                <h3 className="font-bold text-base">ยืนยันการลบรายการประวัติ</h3>
+                <p className="text-xs text-rose-600 mt-0.5 font-mono">{deletingTx.id}</p>
+              </div>
+            </div>
+
+            <div className="p-6 space-y-4 text-xs text-slate-700">
+              <p className="text-sm text-slate-800 leading-relaxed">
+                คุณแน่ใจหรือไม่ว่าต้องการลบรายการ {deletingTx.type === 'INTAKE' ? 'นำเข้า' : 'เบิกจ่าย'} ของพัสดุ <strong>{deletingTx.code} - {deletingTx.productName}</strong> (จำนวน {deletingTx.quantity}) ออกจากระบบ?
+              </p>
+
+              <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 space-y-1 text-amber-900">
+                <p className="font-bold">การคืนยอดสต็อกคลัง:</p>
+                <p>ระบบจะทำการคำนวณและปรับยอดคงเหลือพัสดุในคลังกลับคืนให้อัตโนมัติ ({deletingTx.type === 'INTAKE' ? `หักออก -${deletingTx.quantity}` : `บวกคืน +${deletingTx.quantity}`})</p>
+              </div>
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsDeleteModalOpen(false)}
+                  className="flex-1 py-2.5 border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-xl font-semibold transition-all cursor-pointer text-sm"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmDelete}
+                  className="flex-1 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-semibold shadow-md shadow-rose-100 hover:shadow-lg transition-all cursor-pointer text-sm"
+                >
+                  ยืนยันลบรายการ
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

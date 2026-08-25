@@ -174,6 +174,17 @@ export const saveTransaction = async (tx: Transaction): Promise<void> => {
   }
 };
 
+// Delete a transaction log
+export const deleteTransactionFromDb = async (id: string): Promise<void> => {
+  const colPath = 'transactions';
+  try {
+    await deleteDoc(doc(db, colPath, id));
+    logDatabaseAction(`ลบข้อมูลรายการเคลื่อนไหวรหัส ${id} สำเร็จ`, 'warn');
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `${colPath}/${id}`);
+  }
+};
+
 // Fetch all categories
 export const getCategoriesFromDb = async (): Promise<Category[]> => {
   const colPath = 'categories';
