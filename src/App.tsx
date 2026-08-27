@@ -34,11 +34,18 @@ import {
   db,
   logDatabaseAction
 } from './utils/firebase';
+import { 
+  saveSession, 
+  getSessionUser, 
+  clearStoredSession, 
+  updateSessionUser, 
+  getStoredSession 
+} from './utils/session';
 import { deleteImageFromGoogleDrive } from './utils/googleDriveUpload';
 import { doc, deleteDoc, onSnapshot, collection } from 'firebase/firestore';
 
 export default function App() {
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [currentUser, setCurrentUser] = useState<User | null>(() => getSessionUser());
   const [activeTab, setActiveTab] = useState<string>('dashboard');
   
   // Firebase database states
@@ -212,6 +219,7 @@ export default function App() {
     setUsers(nextUsers);
     if (currentUser && currentUser.username === oldUsername) {
       setCurrentUser(updatedUser);
+      updateSessionUser(updatedUser);
     }
     setIsSyncing(true);
     setSyncError(null);
@@ -288,19 +296,38 @@ export default function App() {
     ? categories.map(cat => cat.name) 
     : INITIAL_CATEGORIES.map(cat => cat.name);
 
+  // เข้าสู่ระบบสำเร็จ -> บันทึก session ลงใน localStorage อายุ 1 วัน
   const handleLoginSuccess = (user: User) => {
+    saveSession(user);
     setCurrentUser(user);
     setActiveTab('dashboard');
-    logDatabaseAction(`ผู้ใช้งาน ${user.fullName} (@${user.username}) เข้าสู่ระบบสำเร็จ [บทบาท: ${user.role}]`, 'success');
+    logDatabaseAction(`ผู้ใช้งาน ${user.fullName} (@${user.username}) เข้าสู่ระบบสำเร็จ [บทบาท: ${user.role}] (บันทึก Session 1 วัน)`, 'success');
   };
 
+  // ออกจากระบบ -> ล้าง session ออกจาก localStorage ทันที
   const handleLogout = () => {
     if (currentUser) {
       logDatabaseAction(`ผู้ใช้งาน ${currentUser.fullName} (@${currentUser.username}) ออกจากระบบ`, 'info');
     }
+    clearStoredSession();
     setCurrentUser(null);
     setActiveTab('dashboard');
   };
+
+  // ตรวจสอบอายุของ Session ทุก 1 นาที หากเปิดทิ้งไว้เกิน 1 วัน จะ Logout อัตโนมัติ
+  useEffect(() => {
+    const checkSessionInterval = setInterval(() => {
+      if (currentUser) {
+        const validSession = getStoredSession();
+        if (!validSession) {
+          clearStoredSession();
+          setCurrentUser(null);
+        }
+      }
+    }, 60000); // ทุก 60 วินาที
+
+    return () => clearInterval(checkSessionInterval);
+  }, [currentUser]);
 
   useEffect(() => {
     if (currentUser) {
@@ -757,13 +784,13 @@ export default function App() {
 
   const navItems = [
     { id: 'dashboard', label: 'แผงควบคุมหลัก', icon: LayoutDashboard },
-    { id: 'inventory', label: 'ทะเบียนคลังพัสดุ', icon: Package },
-    { id: 'thresholds', label: 'ตั้งค่าแจ้งเตือนขั้นต่ำ', icon: Sliders },
-    { id: 'catalog', label: 'แคตตาล็อกวัสดุอุปกรณ์', icon: BookOpen },
     { id: 'categories', label: 'หมวดหมู่อุปกรณ์', icon: Tags },
+    { id: 'inventory', label: 'ทะเบียนคลังพัสดุ', icon: Package },
+    { id: 'catalog', label: 'แคตตาล็อกวัสดุอุปกรณ์', icon: BookOpen },
     { id: 'intake', label: 'นำเข้าพัสดุ', icon: ArrowUpRight },
     { id: 'withdraw', label: 'เบิกจ่ายพัสดุ', icon: ArrowDownRight },
     { id: 'logs', label: 'ประวัติการเคลื่อนไหว', icon: RefreshCcw },
+    { id: 'thresholds', label: 'ตั้งค่าแจ้งเตือนขั้นต่ำ', icon: Sliders },
     { id: 'reports', label: 'รายงาน พิมพ์ (Export)', icon: FileText },
     ...(currentUser.role === 'Admin' ? [
       { id: 'firebase_db', label: '🔥 ฐานข้อมูล Firebase', icon: Database },
@@ -1096,6 +1123,8 @@ export default function App() {
               currentUser={currentUser}
               onSelectProductForIntake={handleSelectProductForIntake}
               onSelectProductForWithdraw={handleSelectProductForWithdraw}
+              onIntake={handleProcessIntake}
+              onWithdraw={handleProcessWithdraw}
               onNavigateToTab={(tab) => setActiveTab(tab)}
               onEditProduct={handleEditProduct}
               onDeleteProduct={handleDeleteProduct}
@@ -1176,6 +1205,7 @@ export default function App() {
               currentUser={currentUser}
               onIntake={handleProcessIntake}
               onWithdraw={handleProcessWithdraw}
+              onUpdateProduct={handleEditProduct}
             />
           )}
 

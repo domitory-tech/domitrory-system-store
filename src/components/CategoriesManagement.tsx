@@ -6,6 +6,7 @@
 import React, { useState } from 'react';
 import { Tags, Plus, Edit2, Trash2, AlertCircle, CheckCircle2, Folder, Package, Info, ShieldAlert, ExternalLink } from 'lucide-react';
 import { Category, Product, User } from '../types';
+import Pagination from './Pagination';
 
 export function extractFolderId(input: string): string {
   if (!input) return '';
@@ -54,6 +55,14 @@ export default function CategoriesManagement({
   const [categoryToDelete, setCategoryToDelete] = useState<Category | null>(null);
   const [deleteErrorMsg, setDeleteErrorMsg] = useState<string | null>(null);
   const [isSubmittingDelete, setIsSubmittingDelete] = useState(false);
+
+  // Pagination states
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
+  const totalPages = Math.max(1, Math.ceil(categories.length / pageSize));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const paginatedCategories = categories.slice((safeCurrentPage - 1) * pageSize, safeCurrentPage * pageSize);
 
   // Handle Add Category submit
   const handleAddSubmit = async (e: React.FormEvent) => {
@@ -299,7 +308,7 @@ export default function CategoriesManagement({
                     </td>
                   </tr>
                 ) : (
-                  categories.map((cat) => {
+                  paginatedCategories.map((cat) => {
                     const productCount = products.filter((p) => p.category === cat.name).length;
                     return (
                       <tr key={cat.id} className="hover:bg-slate-50/80 transition-colors">
@@ -367,6 +376,18 @@ export default function CategoriesManagement({
               </tbody>
             </table>
           </div>
+
+          {categories.length > 0 && (
+            <Pagination
+              currentPage={safeCurrentPage}
+              totalItems={categories.length}
+              pageSize={pageSize}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={setPageSize}
+              pageSizeOptions={[5, 10, 20, 50]}
+              itemName="หมวดหมู่"
+            />
+          )}
         </div>
       </div>
 

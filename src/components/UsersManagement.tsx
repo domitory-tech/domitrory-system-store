@@ -6,6 +6,7 @@
 import React, { useState } from 'react';
 import { UserPlus, Users, Trash2, Shield, User as UserIcon, Lock, Key, Edit2, Eye, EyeOff } from 'lucide-react';
 import { User } from '../types';
+import Pagination from './Pagination';
 
 interface UsersManagementProps {
   users: User[];
@@ -40,6 +41,14 @@ export default function UsersManagement({ users, onAddUser, onDeleteUser, onUpda
   const [showOldPass, setShowOldPass] = useState(false); // Edit Modal: old pass eye
   const [showNewPass, setShowNewPass] = useState(false); // Edit Modal: new pass eye
   const [showConfirmPass, setShowConfirmPass] = useState(false); // Edit Modal: confirm pass eye
+
+  // Pagination states
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
+  const totalPages = Math.max(1, Math.ceil(users.length / pageSize));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const paginatedUsers = users.slice((safeCurrentPage - 1) * pageSize, safeCurrentPage * pageSize);
 
   const handleOpenEditUser = (user: User) => {
     setTargetUser(user);
@@ -302,7 +311,7 @@ export default function UsersManagement({ users, onAddUser, onDeleteUser, onUpda
           </div>
 
           <div className="divide-y divide-slate-100">
-            {users.map((user) => {
+            {paginatedUsers.map((user) => {
               const isAdmin = user.role === 'Admin';
               const isSelf = user.username === currentUser.username;
               return (
@@ -358,6 +367,18 @@ export default function UsersManagement({ users, onAddUser, onDeleteUser, onUpda
               );
             })}
           </div>
+
+          {users.length > 0 && (
+            <Pagination
+              currentPage={safeCurrentPage}
+              totalItems={users.length}
+              pageSize={pageSize}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={setPageSize}
+              pageSizeOptions={[5, 10, 20, 50]}
+              itemName="ผู้ใช้งาน"
+            />
+          )}
         </div>
       </div>
 

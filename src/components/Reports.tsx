@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { Product, Transaction } from '../types';
 import { exportReportToGoogleSheets } from '../utils/exportSheets';
+import Pagination from './Pagination';
 
 interface ReportsProps {
   products: Product[];
@@ -51,6 +52,16 @@ export default function Reports({ products, transactions, categories }: ReportsP
   // Remaining specific filters
   const [remainingThreshold, setRemainingThreshold] = useState<number>(10);
   const [remainingCategory, setRemainingCategory] = useState('ALL');
+
+  // Pagination states for all 3 reports
+  const [intakePage, setIntakePage] = useState(1);
+  const [intakePageSize, setIntakePageSize] = useState(10);
+
+  const [withdrawPage, setWithdrawPage] = useState(1);
+  const [withdrawPageSize, setWithdrawPageSize] = useState(10);
+
+  const [remainingPage, setRemainingPage] = useState(1);
+  const [remainingPageSize, setRemainingPageSize] = useState(10);
 
   // Set default date range on mount (start of this month to today)
   useEffect(() => {
@@ -125,6 +136,19 @@ export default function Reports({ products, transactions, categories }: ReportsP
 
     return true;
   });
+
+  // Paginated calculations
+  const totalIntakePages = Math.max(1, Math.ceil(filteredIntakes.length / intakePageSize));
+  const safeIntakePage = Math.min(intakePage, totalIntakePages);
+  const paginatedIntakes = filteredIntakes.slice((safeIntakePage - 1) * intakePageSize, safeIntakePage * intakePageSize);
+
+  const totalWithdrawPages = Math.max(1, Math.ceil(filteredWithdrawals.length / withdrawPageSize));
+  const safeWithdrawPage = Math.min(withdrawPage, totalWithdrawPages);
+  const paginatedWithdrawals = filteredWithdrawals.slice((safeWithdrawPage - 1) * withdrawPageSize, safeWithdrawPage * withdrawPageSize);
+
+  const totalRemainingPages = Math.max(1, Math.ceil(filteredRemaining.length / remainingPageSize));
+  const safeRemainingPage = Math.min(remainingPage, totalRemainingPages);
+  const paginatedRemaining = filteredRemaining.slice((safeRemainingPage - 1) * remainingPageSize, safeRemainingPage * remainingPageSize);
 
   // Export Confirmation Dialog Trigger
   const triggerExportConfirmation = (reportType: ReportType) => {
@@ -303,7 +327,10 @@ export default function Reports({ products, transactions, categories }: ReportsP
                 <input
                   type="date"
                   value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
+                  onChange={(e) => {
+                    setStartDate(e.target.value);
+                    setIntakePage(1);
+                  }}
                   className="block w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 text-sm font-medium"
                 />
               </div>
@@ -312,7 +339,10 @@ export default function Reports({ products, transactions, categories }: ReportsP
                 <input
                   type="date"
                   value={endDate}
-                  onChange={(e) => setEndDate(e.target.value)}
+                  onChange={(e) => {
+                    setEndDate(e.target.value);
+                    setIntakePage(1);
+                  }}
                   className="block w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 text-sm font-medium"
                 />
               </div>
@@ -391,9 +421,9 @@ export default function Reports({ products, transactions, categories }: ReportsP
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {filteredIntakes.map((tx, idx) => (
+                    {paginatedIntakes.map((tx, idx) => (
                       <tr key={tx.id} className="hover:bg-slate-50/40 transition-colors">
-                        <td className="p-4 text-center text-slate-400 font-bold text-xs">{idx + 1}</td>
+                        <td className="p-4 text-center text-slate-400 font-bold text-xs">{(safeIntakePage - 1) * intakePageSize + idx + 1}</td>
                         <td className="p-4 text-xs font-semibold text-slate-600 font-mono">{tx.timestamp}</td>
                         <td className="p-4"><span className="text-xs bg-slate-100 text-slate-600 font-bold font-mono px-1.5 py-0.5 rounded">{tx.code}</span></td>
                         <td className="p-4 font-bold text-slate-800">{tx.productName}</td>
@@ -407,6 +437,19 @@ export default function Reports({ products, transactions, categories }: ReportsP
                   </tbody>
                 </table>
               </div>
+            )}
+
+            {/* Intake Pagination */}
+            {filteredIntakes.length > 0 && (
+              <Pagination
+                currentPage={safeIntakePage}
+                totalItems={filteredIntakes.length}
+                pageSize={intakePageSize}
+                onPageChange={setIntakePage}
+                onPageSizeChange={setIntakePageSize}
+                pageSizeOptions={[10, 25, 50, 100]}
+                itemName="รายการ"
+              />
             )}
           </div>
         </div>
@@ -427,7 +470,10 @@ export default function Reports({ products, transactions, categories }: ReportsP
                 <input
                   type="date"
                   value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
+                  onChange={(e) => {
+                    setStartDate(e.target.value);
+                    setWithdrawPage(1);
+                  }}
                   className="block w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 text-sm font-medium"
                 />
               </div>
@@ -436,7 +482,10 @@ export default function Reports({ products, transactions, categories }: ReportsP
                 <input
                   type="date"
                   value={endDate}
-                  onChange={(e) => setEndDate(e.target.value)}
+                  onChange={(e) => {
+                    setEndDate(e.target.value);
+                    setWithdrawPage(1);
+                  }}
                   className="block w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 text-sm font-medium"
                 />
               </div>
@@ -444,7 +493,10 @@ export default function Reports({ products, transactions, categories }: ReportsP
                 <label className="block text-xs font-semibold text-slate-600 mb-1.5">หมวดหมู่อุปกรณ์</label>
                 <select
                   value={selectedCategory}
-                  onChange={(e) => setSelectedCategory(e.target.value)}
+                  onChange={(e) => {
+                    setSelectedCategory(e.target.value);
+                    setWithdrawPage(1);
+                  }}
                   className="block w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 text-sm font-medium cursor-pointer"
                 >
                   <option value="ALL">ทุกหมวดหมู่สินค้าอุปกรณ์</option>
@@ -457,7 +509,10 @@ export default function Reports({ products, transactions, categories }: ReportsP
                 <label className="block text-xs font-semibold text-slate-600 mb-1.5">อาคารที่เก็บอุปกรณ์</label>
                 <select
                   value={selectedBuilding}
-                  onChange={(e) => setSelectedBuilding(e.target.value)}
+                  onChange={(e) => {
+                    setSelectedBuilding(e.target.value);
+                    setWithdrawPage(1);
+                  }}
                   className="block w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 text-sm font-medium cursor-pointer"
                 >
                   <option value="ALL">ทุกอาคารสถานที่</option>
@@ -475,7 +530,10 @@ export default function Reports({ products, transactions, categories }: ReportsP
                   <input
                     type="text"
                     value={operatorSearch}
-                    onChange={(e) => setOperatorSearch(e.target.value)}
+                    onChange={(e) => {
+                      setOperatorSearch(e.target.value);
+                      setWithdrawPage(1);
+                    }}
                     placeholder="พิมพ์ชื่อค้นหา (เช่น สมศรี, สตาฟ)..."
                     className="block w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 text-sm font-medium"
                   />
@@ -560,11 +618,11 @@ export default function Reports({ products, transactions, categories }: ReportsP
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {filteredWithdrawals.map((tx, idx) => {
+                    {paginatedWithdrawals.map((tx, idx) => {
                       const pItem = products.find(p => p.code === tx.code);
                       return (
                         <tr key={tx.id} className="hover:bg-slate-50/40 transition-colors">
-                          <td className="p-4 text-center text-slate-400 font-bold text-xs">{idx + 1}</td>
+                          <td className="p-4 text-center text-slate-400 font-bold text-xs">{(safeWithdrawPage - 1) * withdrawPageSize + idx + 1}</td>
                           <td className="p-4 text-xs font-semibold text-slate-600 font-mono">{tx.timestamp}</td>
                           <td className="p-4"><span className="text-xs bg-slate-100 text-slate-600 font-bold font-mono px-1.5 py-0.5 rounded">{tx.code}</span></td>
                           <td className="p-4 font-bold text-slate-800">{tx.productName}</td>
@@ -582,6 +640,19 @@ export default function Reports({ products, transactions, categories }: ReportsP
                   </tbody>
                 </table>
               </div>
+            )}
+
+            {/* Withdraw Pagination */}
+            {filteredWithdrawals.length > 0 && (
+              <Pagination
+                currentPage={safeWithdrawPage}
+                totalItems={filteredWithdrawals.length}
+                pageSize={withdrawPageSize}
+                onPageChange={setWithdrawPage}
+                onPageSizeChange={setWithdrawPageSize}
+                pageSizeOptions={[10, 25, 50, 100]}
+                itemName="รายการ"
+              />
             )}
           </div>
         </div>
@@ -605,7 +676,10 @@ export default function Reports({ products, transactions, categories }: ReportsP
                   type="number"
                   min="0"
                   value={remainingThreshold}
-                  onChange={(e) => setRemainingThreshold(Number(e.target.value))}
+                  onChange={(e) => {
+                    setRemainingThreshold(Number(e.target.value));
+                    setRemainingPage(1);
+                  }}
                   placeholder="ระบุตัวเลขจำนวน..."
                   className="block w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 text-sm font-bold"
                 />
@@ -614,7 +688,10 @@ export default function Reports({ products, transactions, categories }: ReportsP
                 <label className="block text-xs font-semibold text-slate-600 mb-1.5">หมวดหมู่อุปกรณ์</label>
                 <select
                   value={remainingCategory}
-                  onChange={(e) => setRemainingCategory(e.target.value)}
+                  onChange={(e) => {
+                    setRemainingCategory(e.target.value);
+                    setRemainingPage(1);
+                  }}
                   className="block w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 text-sm font-medium cursor-pointer"
                 >
                   <option value="ALL">ทุกหมวดหมู่สินค้าอุปกรณ์</option>
@@ -698,12 +775,12 @@ export default function Reports({ products, transactions, categories }: ReportsP
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {filteredRemaining.map((p, idx) => {
+                    {paginatedRemaining.map((p, idx) => {
                       const isOutOfStock = p.quantity === 0;
                       const isWarning = p.quantity <= p.minStock;
                       return (
                         <tr key={p.code} className="hover:bg-slate-50/40 transition-colors">
-                          <td className="p-4 text-center text-slate-400 font-bold text-xs">{idx + 1}</td>
+                          <td className="p-4 text-center text-slate-400 font-bold text-xs">{(safeRemainingPage - 1) * remainingPageSize + idx + 1}</td>
                           <td className="p-4"><span className="text-xs bg-slate-100 text-slate-600 font-bold font-mono px-1.5 py-0.5 rounded">{p.code}</span></td>
                           <td className="p-4 font-bold text-slate-800">{p.name}</td>
                           <td className="p-4 text-xs text-slate-500 font-semibold">{p.category}</td>
@@ -732,6 +809,19 @@ export default function Reports({ products, transactions, categories }: ReportsP
                   </tbody>
                 </table>
               </div>
+            )}
+
+            {/* Remaining Pagination */}
+            {filteredRemaining.length > 0 && (
+              <Pagination
+                currentPage={safeRemainingPage}
+                totalItems={filteredRemaining.length}
+                pageSize={remainingPageSize}
+                onPageChange={setRemainingPage}
+                onPageSizeChange={setRemainingPageSize}
+                pageSizeOptions={[10, 25, 50, 100]}
+                itemName="รายการ"
+              />
             )}
           </div>
         </div>

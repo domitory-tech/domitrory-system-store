@@ -21,6 +21,7 @@ export interface Product {
   updatedAt: string;  // อัปเดตล่าสุด
   building?: string;  // อาคารที่เก็บอุปกรณ์
   location?: string;  // จุดเก็บอุปกรณ์ เช่น A1-A20
+  note?: string;      // หมายเหตุ/รายละเอียดเพิ่มเติม
 }
 
 export interface Transaction {

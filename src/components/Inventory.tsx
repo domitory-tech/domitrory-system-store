@@ -8,14 +8,35 @@ import { Search, Filter, AlertTriangle, AlertCircle, ShoppingBag, Plus, Minus, G
 import { Product, User, Category } from '../types';
 import { uploadImageToGoogleDrive } from '../utils/googleDriveUpload';
 import { getGoogleDriveSettings } from '../utils/firebase';
+import { ProductIntakeModal, ProductWithdrawModal } from './TransactionModals';
+import Pagination from './Pagination';
 
 interface InventoryProps {
   products: Product[];
   categories: string[];
   categoriesData?: Category[];
   currentUser: User;
-  onSelectProductForIntake: (code: string) => void;
-  onSelectProductForWithdraw: (code: string) => void;
+  onSelectProductForIntake?: (code: string) => void;
+  onSelectProductForWithdraw?: (code: string) => void;
+  onIntake?: (data: {
+    code: string;
+    name: string;
+    category: string;
+    quantity: number;
+    minStock: number;
+    unit: string;
+    imageBase64?: string;
+    note?: string;
+    building?: string;
+    location?: string;
+  }) => void;
+  onWithdraw?: (data: {
+    code: string;
+    quantity: number;
+    recipient: string;
+    note?: string;
+    operator?: string;
+  }) => void;
   onNavigateToTab: (tab: string) => void;
   onEditProduct: (product: Product) => void;
   onDeleteProduct: (code: string) => void;
@@ -28,6 +49,8 @@ export default function Inventory({
   currentUser,
   onSelectProductForIntake, 
   onSelectProductForWithdraw, 
+  onIntake,
+  onWithdraw,
   onNavigateToTab,
   onEditProduct,
   onDeleteProduct
@@ -36,6 +59,12 @@ export default function Inventory({
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [stockFilter, setStockFilter] = useState<'ALL' | 'LOW' | 'OUT'>('ALL');
   const [viewMode, setViewMode] = useState<'GRID' | 'TABLE'>('TABLE');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
+  // Popup Modal states for Intake and Withdraw
+  const [intakeModalProduct, setIntakeModalProduct] = useState<Product | null>(null);
+  const [withdrawModalProduct, setWithdrawModalProduct] = useState<Product | null>(null);
 
   // Admin Edit Product states
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -201,6 +230,10 @@ export default function Inventory({
     return matchesSearch && matchesCategory && matchesStock;
   });
 
+  const totalPages = Math.max(1, Math.ceil(filteredProducts.length / pageSize));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const paginatedProducts = filteredProducts.slice((safeCurrentPage - 1) * pageSize, safeCurrentPage * pageSize);
+
   return (
     <div id="inventory-tab-content" className="space-y-6">
       {/* Top Controls Board */}
@@ -252,7 +285,10 @@ export default function Inventory({
               id="inventory-search-input"
               type="text"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setCurrentPage(1);
+              }}
               placeholder="ค้นหารหัสอุปกรณ์ หรือ ชื่อพัสดุ..."
               className="block w-full pl-11 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all text-sm"
             />
@@ -266,7 +302,10 @@ export default function Inventory({
             <select
               id="inventory-category-select"
               value={selectedCategory}
-              onChange={(e) => setSelectedCategory(e.target.value)}
+              onChange={(e) => {
+                setSelectedCategory(e.target.value);
+                setCurrentPage(1);
+              }}
               className="block w-full pl-11 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all text-sm appearance-none cursor-pointer"
             >
               <option value="ALL">ทุกหมวดหมู่อุปกรณ์</option>
@@ -281,7 +320,10 @@ export default function Inventory({
             <select
               id="inventory-stock-filter-select"
               value={stockFilter}
-              onChange={(e) => setStockFilter(e.target.value as any)}
+              onChange={(e) => {
+                setStockFilter(e.target.value as any);
+                setCurrentPage(1);
+              }}
               className="block w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all text-sm cursor-pointer"
             >
               <option value="ALL">สถานะทั้งหมด</option>
@@ -322,7 +364,7 @@ export default function Inventory({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredProducts.map((item) => {
+                {paginatedProducts.map((item) => {
                   const isLow = item.quantity <= item.minStock && item.quantity > 0;
                   const isOut = item.quantity === 0;
 
@@ -395,17 +437,29 @@ export default function Inventory({
                         <div className="inline-flex gap-1.5">
                           <button
                             id={`btn-intake-act-${item.code}`}
-                            onClick={() => onSelectProductForIntake(item.code)}
+                            onClick={() => {
+                              if (onIntake) {
+                                setIntakeModalProduct(item);
+                              } else if (onSelectProductForIntake) {
+                                onSelectProductForIntake(item.code);
+                              }
+                            }}
                             className="p-2 bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-600 rounded-xl cursor-pointer transition-colors"
-                            title="นำเข้าพัสดุเพิ่ม"
+                            title="นำเข้าพัสดุเพิ่ม (Popup)"
                           >
                             <Plus className="h-4 w-4" />
                           </button>
                           <button
                             id={`btn-withdraw-act-${item.code}`}
-                            onClick={() => onSelectProductForWithdraw(item.code)}
+                            onClick={() => {
+                              if (onWithdraw) {
+                                setWithdrawModalProduct(item);
+                              } else if (onSelectProductForWithdraw) {
+                                onSelectProductForWithdraw(item.code);
+                              }
+                            }}
                             className="p-2 bg-amber-50 hover:bg-amber-600 hover:text-white text-amber-600 rounded-xl cursor-pointer transition-colors"
-                            title="เบิกจ่ายพัสดุ"
+                            title="เบิกจ่ายพัสดุ (Popup)"
                           >
                             <Minus className="h-4 w-4" />
                           </button>
@@ -437,104 +491,142 @@ export default function Inventory({
               </tbody>
             </table>
           </div>
+
+          {/* Table Pagination */}
+          <Pagination
+            currentPage={safeCurrentPage}
+            totalItems={filteredProducts.length}
+            pageSize={pageSize}
+            onPageChange={setCurrentPage}
+            onPageSizeChange={setPageSize}
+            pageSizeOptions={[10, 25, 50, 100]}
+            itemName="รายการ"
+          />
         </div>
       ) : (
         /* GRID VIEW MODE */
-        <div id="inventory-grid-container" className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4 md:gap-5">
-          {filteredProducts.map((item) => {
-            const isLow = item.quantity <= item.minStock && item.quantity > 0;
-            const isOut = item.quantity === 0;
+        <div className="space-y-4">
+          <div id="inventory-grid-container" className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4 md:gap-5">
+            {paginatedProducts.map((item) => {
+              const isLow = item.quantity <= item.minStock && item.quantity > 0;
+              const isOut = item.quantity === 0;
 
-            return (
-              <div key={item.code} className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm flex flex-col hover:shadow-md transition-shadow">
-                {/* Image Section */}
-                <div className="relative aspect-video bg-slate-50 overflow-hidden border-b border-slate-100 shrink-0">
-                  {item.imageUrl ? (
-                    <img
-                      src={item.imageUrl}
-                      alt={item.name}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center bg-indigo-50/50 text-indigo-400 font-bold text-lg">
-                      {item.code}
-                    </div>
-                  )}
-                  {/* Category Badge */}
-                  <span className="absolute top-2.5 left-2.5 px-2 py-0.5 bg-slate-900/75 backdrop-blur-md text-white rounded text-[10px] font-semibold">
-                    {item.category}
-                  </span>
-                </div>
-
-                {/* Content Details */}
-                <div className="p-4 flex-1 flex flex-col justify-between">
-                  <div className="space-y-1.5">
-                    <span className="text-[10px] font-mono text-indigo-600 font-bold">{item.code}</span>
-                    <h3 className="font-bold text-slate-800 text-sm line-clamp-2 h-10 leading-tight">{item.name}</h3>
-                    
-                    <div className="flex justify-between items-center pt-2">
-                      <p className="text-xs text-slate-400 font-medium">คงเหลือคลัง:</p>
-                      <span className={`px-2 py-0.5 rounded text-xs font-bold ${isOut ? 'bg-rose-50 text-rose-700' : isLow ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>
-                        {item.quantity} {item.unit}
-                      </span>
-                    </div>
-                    <div className="flex justify-between items-center text-[11px] text-slate-400">
-                      <p>ขั้นต่ำเกณฑ์เตือน:</p>
-                      <p className="font-semibold">{item.minStock} {item.unit}</p>
-                    </div>
-
-                    <div className="flex justify-between items-start text-[11px] text-slate-500 pt-1.5 border-t border-dashed border-slate-100">
-                      <p className="shrink-0">สถานที่เก็บ:</p>
-                      <p className="font-semibold text-right text-slate-700 line-clamp-1">
-                        {item.building ? `${item.building} (${item.location || '-'})` : 'ไม่ได้ระบุ'}
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Actions Bar */}
-                  <div className="flex flex-col gap-1.5 mt-4 pt-3 border-t border-slate-100">
-                    <div className="flex gap-2">
-                      <button
-                        id={`grid-btn-intake-${item.code}`}
-                        onClick={() => onSelectProductForIntake(item.code)}
-                        className="flex-1 py-1.5 bg-emerald-50 hover:bg-emerald-600 text-emerald-600 hover:text-white rounded-lg text-xs font-bold cursor-pointer transition-colors text-center"
-                      >
-                        นำเข้า
-                      </button>
-                      <button
-                        id={`grid-btn-withdraw-${item.code}`}
-                        onClick={() => onSelectProductForWithdraw(item.code)}
-                        className="flex-1 py-1.5 bg-amber-50 hover:bg-amber-600 text-amber-600 hover:text-white rounded-lg text-xs font-bold cursor-pointer transition-colors text-center"
-                      >
-                        เบิกจ่าย
-                      </button>
-                    </div>
-                    {(currentUser.role === 'Admin' || currentUser.role === 'Staff') && (
-                      <div className="flex gap-2">
-                        <button
-                          id={`grid-btn-edit-${item.code}`}
-                          onClick={() => handleOpenEditModal(item)}
-                          className="flex-1 py-1 bg-blue-50 hover:bg-blue-600 text-blue-600 hover:text-white rounded-lg text-[10px] font-bold cursor-pointer transition-colors text-center flex items-center justify-center gap-1"
-                        >
-                          <Edit2 className="h-3 w-3" /> แก้ไขข้อมูล / จุดเตือน
-                        </button>
-                        {currentUser.role === 'Admin' && (
-                          <button
-                            id={`grid-btn-delete-${item.code}`}
-                            onClick={() => handleOpenDeleteConfirm(item)}
-                            className="flex-1 py-1 bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white rounded-lg text-[10px] font-bold cursor-pointer transition-colors text-center flex items-center justify-center gap-1"
-                          >
-                            <Trash2 className="h-3 w-3" /> ลบรายการ
-                          </button>
-                        )}
+              return (
+                <div key={item.code} className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm flex flex-col hover:shadow-md transition-shadow">
+                  {/* Image Section */}
+                  <div className="relative aspect-video bg-slate-50 overflow-hidden border-b border-slate-100 shrink-0">
+                    {item.imageUrl ? (
+                      <img
+                        src={item.imageUrl}
+                        alt={item.name}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center bg-indigo-50/50 text-indigo-400 font-bold text-lg">
+                        {item.code}
                       </div>
                     )}
+                    {/* Category Badge */}
+                    <span className="absolute top-2.5 left-2.5 px-2 py-0.5 bg-slate-900/75 backdrop-blur-md text-white rounded text-[10px] font-semibold">
+                      {item.category}
+                    </span>
+                  </div>
+
+                  {/* Content Details */}
+                  <div className="p-4 flex-1 flex flex-col justify-between">
+                    <div className="space-y-1.5">
+                      <span className="text-[10px] font-mono text-indigo-600 font-bold">{item.code}</span>
+                      <h3 className="font-bold text-slate-800 text-sm line-clamp-2 h-10 leading-tight">{item.name}</h3>
+                      
+                      <div className="flex justify-between items-center pt-2">
+                        <p className="text-xs text-slate-400 font-medium">คงเหลือคลัง:</p>
+                        <span className={`px-2 py-0.5 rounded text-xs font-bold ${isOut ? 'bg-rose-50 text-rose-700' : isLow ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>
+                          {item.quantity} {item.unit}
+                        </span>
+                      </div>
+                      <div className="flex justify-between items-center text-[11px] text-slate-400">
+                        <p>ขั้นต่ำเกณฑ์เตือน:</p>
+                        <p className="font-semibold">{item.minStock} {item.unit}</p>
+                      </div>
+
+                      <div className="flex justify-between items-start text-[11px] text-slate-500 pt-1.5 border-t border-dashed border-slate-100">
+                        <p className="shrink-0">สถานที่เก็บ:</p>
+                        <p className="font-semibold text-right text-slate-700 line-clamp-1">
+                          {item.building ? `${item.building} (${item.location || '-'})` : 'ไม่ได้ระบุ'}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Actions Bar */}
+                    <div className="flex flex-col gap-1.5 mt-4 pt-3 border-t border-slate-100">
+                      <div className="flex gap-2">
+                        <button
+                          id={`grid-btn-intake-${item.code}`}
+                          onClick={() => {
+                            if (onIntake) {
+                              setIntakeModalProduct(item);
+                            } else if (onSelectProductForIntake) {
+                              onSelectProductForIntake(item.code);
+                            }
+                          }}
+                          className="flex-1 py-1.5 bg-emerald-50 hover:bg-emerald-600 text-emerald-600 hover:text-white rounded-lg text-xs font-bold cursor-pointer transition-colors text-center flex items-center justify-center gap-1"
+                        >
+                          <Plus className="h-3.5 w-3.5" /> นำเข้า
+                        </button>
+                        <button
+                          id={`grid-btn-withdraw-${item.code}`}
+                          onClick={() => {
+                            if (onWithdraw) {
+                              setWithdrawModalProduct(item);
+                            } else if (onSelectProductForWithdraw) {
+                              onSelectProductForWithdraw(item.code);
+                            }
+                          }}
+                          className="flex-1 py-1.5 bg-amber-50 hover:bg-amber-600 text-amber-600 hover:text-white rounded-lg text-xs font-bold cursor-pointer transition-colors text-center flex items-center justify-center gap-1"
+                        >
+                          <Minus className="h-3.5 w-3.5" /> เบิกจ่าย
+                        </button>
+                      </div>
+                      {(currentUser.role === 'Admin' || currentUser.role === 'Staff') && (
+                        <div className="flex gap-2">
+                          <button
+                            id={`grid-btn-edit-${item.code}`}
+                            onClick={() => handleOpenEditModal(item)}
+                            className="flex-1 py-1 bg-blue-50 hover:bg-blue-600 text-blue-600 hover:text-white rounded-lg text-[10px] font-bold cursor-pointer transition-colors text-center flex items-center justify-center gap-1"
+                          >
+                            <Edit2 className="h-3 w-3" /> แก้ไขข้อมูล / จุดเตือน
+                          </button>
+                          {currentUser.role === 'Admin' && (
+                            <button
+                              id={`grid-btn-delete-${item.code}`}
+                              onClick={() => handleOpenDeleteConfirm(item)}
+                              className="flex-1 py-1 bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white rounded-lg text-[10px] font-bold cursor-pointer transition-colors text-center flex items-center justify-center gap-1"
+                            >
+                              <Trash2 className="h-3 w-3" /> ลบรายการ
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
+
+          {/* Grid Pagination */}
+          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
+            <Pagination
+              currentPage={safeCurrentPage}
+              totalItems={filteredProducts.length}
+              pageSize={pageSize}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={setPageSize}
+              pageSizeOptions={[10, 25, 50, 100]}
+              itemName="รายการ"
+            />
+          </div>
         </div>
       )}
 
@@ -834,6 +926,32 @@ export default function Inventory({
           </div>
         </div>
       )}
+
+      {/* POPUP INTAKE MODAL */}
+      <ProductIntakeModal
+        product={intakeModalProduct}
+        isOpen={!!intakeModalProduct}
+        onClose={() => setIntakeModalProduct(null)}
+        currentUser={currentUser}
+        onConfirm={(data) => {
+          if (onIntake) {
+            onIntake(data);
+          }
+        }}
+      />
+
+      {/* POPUP WITHDRAW MODAL */}
+      <ProductWithdrawModal
+        product={withdrawModalProduct}
+        isOpen={!!withdrawModalProduct}
+        onClose={() => setWithdrawModalProduct(null)}
+        currentUser={currentUser}
+        onConfirm={(data) => {
+          if (onWithdraw) {
+            onWithdraw(data);
+          }
+        }}
+      />
     </div>
   );
 }

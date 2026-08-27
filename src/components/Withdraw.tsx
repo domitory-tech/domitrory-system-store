@@ -234,14 +234,39 @@ export default function Withdraw({ products, categories, currentUser, onAddTrans
 
           {/* Quantity Input */}
           <div>
-            <label htmlFor="withdraw-quantity-input" className="block text-sm font-semibold text-slate-700 mb-1.5">จำนวนเบิกจ่าย</label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label htmlFor="withdraw-quantity-input" className="block text-sm font-semibold text-slate-700">
+                จำนวนเบิกจ่าย {selectedProduct ? `(${selectedProduct.unit})` : ''}
+              </label>
+              {selectedProduct && (
+                <span className="text-xs text-slate-500">
+                  เบิกได้สูงสุด: <strong className="text-amber-700">{selectedProduct.quantity} {selectedProduct.unit}</strong>
+                </span>
+              )}
+            </div>
             <input
               id="withdraw-quantity-input"
               type="number"
               required
               min="1"
+              max={selectedProduct ? selectedProduct.quantity : undefined}
               value={quantity}
-              onChange={(e) => setQuantity(e.target.value !== '' ? Number(e.target.value) : '')}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (val === '') {
+                  setQuantity('');
+                  setErrorMsg(null);
+                  return;
+                }
+                const num = Number(val);
+                if (selectedProduct && num > selectedProduct.quantity) {
+                  setQuantity(selectedProduct.quantity);
+                  setErrorMsg(`จำนวนเบิกจ่ายต้องไม่เกินจำนวนคงเหลือในสโตร์ (${selectedProduct.quantity} ${selectedProduct.unit})`);
+                } else {
+                  setQuantity(num);
+                  setErrorMsg(null);
+                }
+              }}
               placeholder="ระบุตัวเลขจำนวนที่เบิก..."
               className="block w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all text-sm font-semibold"
             />

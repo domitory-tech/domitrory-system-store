@@ -32,6 +32,7 @@ import {
   X
 } from 'lucide-react';
 import { Product, Category, User as UserType } from '../types';
+import Pagination from './Pagination';
 
 interface ThresholdSettingsProps {
   products: Product[];
@@ -56,6 +57,8 @@ export default function ThresholdSettings({
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'CRITICAL' | 'WARNING' | 'HEALTHY' | 'UNSET'>('ALL');
   const [sortBy, setSortBy] = useState<'CODE' | 'NAME' | 'STOCK' | 'THRESHOLD' | 'DEFICIT'>('DEFICIT');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   // Staged threshold changes: { [productCode]: number }
   const [stagedChanges, setStagedChanges] = useState<{ [code: string]: number }>({});
@@ -322,6 +325,10 @@ export default function ThresholdSettings({
     });
   }, [products, selectedCategory, statusFilter, searchTerm, sortBy, stagedChanges]);
 
+  const totalPages = Math.max(1, Math.ceil(filteredProducts.length / pageSize));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const paginatedProducts = filteredProducts.slice((safeCurrentPage - 1) * pageSize, safeCurrentPage * pageSize);
+
   const hasStaged = Object.keys(stagedChanges).length > 0;
   const isAllSelected = filteredProducts.length > 0 && selectedCodes.length === filteredProducts.length;
 
@@ -486,13 +493,19 @@ export default function ThresholdSettings({
                 id="search-threshold-input"
                 type="text"
                 value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
+                onChange={(e) => {
+                  setSearchTerm(e.target.value);
+                  setCurrentPage(1);
+                }}
                 placeholder="ค้นหารหัส, ชื่ออุปกรณ์, อาคารจัดเก็บ, หมวดหมู่..."
                 className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
               />
               {searchTerm && (
                 <button
-                  onClick={() => setSearchTerm('')}
+                  onClick={() => {
+                    setSearchTerm('');
+                    setCurrentPage(1);
+                  }}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
                 >
                   <X className="h-4 w-4" />
@@ -508,7 +521,10 @@ export default function ThresholdSettings({
                 <span className="text-slate-400 font-medium">หมวดหมู่:</span>
                 <select
                   value={selectedCategory}
-                  onChange={(e) => setSelectedCategory(e.target.value)}
+                  onChange={(e) => {
+                    setSelectedCategory(e.target.value);
+                    setCurrentPage(1);
+                  }}
                   className="bg-transparent font-semibold text-slate-700 focus:outline-none cursor-pointer"
                 >
                   <option value="ALL">ทุกหมวดหมู่ ({products.length})</option>
@@ -526,7 +542,10 @@ export default function ThresholdSettings({
                 <span className="text-slate-400 font-medium">สถานะ:</span>
                 <select
                   value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value as any)}
+                  onChange={(e) => {
+                    setStatusFilter(e.target.value as any);
+                    setCurrentPage(1);
+                  }}
                   className="bg-transparent font-semibold text-slate-700 focus:outline-none cursor-pointer"
                 >
                   <option value="ALL">สถานะทั้งหมด</option>
@@ -542,7 +561,10 @@ export default function ThresholdSettings({
                 <span className="text-slate-400 font-medium">เรียงตาม:</span>
                 <select
                   value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as any)}
+                  onChange={(e) => {
+                    setSortBy(e.target.value as any);
+                    setCurrentPage(1);
+                  }}
                   className="bg-transparent font-semibold text-slate-700 focus:outline-none cursor-pointer"
                 >
                   <option value="DEFICIT">ความเร่งด่วน (ต่ำกว่าเกณฑ์มากสุด)</option>
@@ -654,7 +676,7 @@ export default function ThresholdSettings({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredProducts.map((product) => {
+                {paginatedProducts.map((product) => {
                   const currentThreshold = getThreshold(product);
                   const isStaged = stagedChanges[product.code] !== undefined && stagedChanges[product.code] !== product.minStock;
                   const isSaving = savingCodes[product.code];
@@ -881,6 +903,17 @@ export default function ThresholdSettings({
             </table>
           )}
         </div>
+
+        {/* Table Pagination */}
+        <Pagination
+          currentPage={safeCurrentPage}
+          totalItems={filteredProducts.length}
+          pageSize={pageSize}
+          onPageChange={setCurrentPage}
+          onPageSizeChange={setPageSize}
+          pageSizeOptions={[10, 25, 50, 100]}
+          itemName="รายการ"
+        />
 
         {/* Table Footer Summary */}
         <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">

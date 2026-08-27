@@ -4,7 +4,7 @@
  */
 
 import React, { useState } from 'react';
-import { Warehouse, Lock, User as UserIcon, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Warehouse, Lock, User as UserIcon, CheckCircle2, AlertCircle, Clock, ShieldCheck } from 'lucide-react';
 import { User } from '../types';
 
 interface LoginProps {
@@ -105,6 +105,11 @@ export default function Login({ onLoginSuccess, users }: LoginProps) {
                   className="block w-full pl-11 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 focus:bg-white transition-all text-sm"
                 />
               </div>
+            </div>
+
+            <div className="flex items-center gap-2 px-3 py-2 bg-indigo-50/70 border border-indigo-100 rounded-xl text-[11px] text-indigo-800">
+              <ShieldCheck className="h-4 w-4 text-indigo-600 shrink-0" />
+              <span>ระบบจะคงสถานะการเข้าสู่ระบบไว้ <strong>1 วัน (24 ชั่วโมง)</strong> จนกว่าคุณจะกดออกจากระบบเอง</span>
             </div>
 
             <button

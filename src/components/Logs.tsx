@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
-import { Search, ArrowUpRight, ArrowDownRight, Filter, Calendar, Edit2, Trash2, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import React, { useState, useMemo } from 'react';
+import { Search, ArrowUpRight, ArrowDownRight, Filter, Calendar, Edit2, Trash2, AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
 import { Transaction, Product, User } from '../types';
 
 interface LogsProps {
@@ -40,19 +40,31 @@ export default function Logs({
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [deletingTx, setDeletingTx] = useState<Transaction | null>(null);
 
+  // Pagination states
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
   // กรองรายการประวัติ
-  const filteredLogs = transactions.filter(log => {
-    const matchesSearch = log.productName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          log.code.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          log.operator.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          (log.recipient && log.recipient.toLowerCase().includes(searchQuery.toLowerCase())) ||
-                          (log.id && log.id.toLowerCase().includes(searchQuery.toLowerCase()));
+  const filteredLogs = useMemo(() => {
+    return transactions.filter(log => {
+      const matchesSearch = log.productName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                            log.code.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                            log.operator.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                            (log.recipient && log.recipient.toLowerCase().includes(searchQuery.toLowerCase())) ||
+                            (log.id && log.id.toLowerCase().includes(searchQuery.toLowerCase()));
 
-    const matchesType = selectedType === 'ALL' || log.type === selectedType;
-    const matchesCategory = selectedCategory === 'ALL' || log.category === selectedCategory;
+      const matchesType = selectedType === 'ALL' || log.type === selectedType;
+      const matchesCategory = selectedCategory === 'ALL' || log.category === selectedCategory;
 
-    return matchesSearch && matchesType && matchesCategory;
-  });
+      return matchesSearch && matchesType && matchesCategory;
+    });
+  }, [transactions, searchQuery, selectedType, selectedCategory]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredLogs.length / pageSize));
+  const paginatedLogs = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredLogs.slice(start, start + pageSize);
+  }, [filteredLogs, currentPage, pageSize]);
 
   const handleOpenEdit = (tx: Transaction) => {
     if (!currentUser || currentUser.role !== 'Admin') {
@@ -214,7 +226,7 @@ export default function Logs({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredLogs.map((log) => (
+                {paginatedLogs.map((log) => (
                   <tr key={log.id} className="hover:bg-slate-50/50 transition-colors">
                     {/* Log ID */}
                     <td className="p-4 pl-6 text-slate-400 font-mono text-[11px]">
@@ -305,6 +317,104 @@ export default function Logs({
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {/* LOGS PAGINATION FOOTER */}
+        {filteredLogs.length > 0 && (
+          <div className="p-4 border-t border-slate-100 bg-slate-50/60 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-600">
+            <div className="flex items-center gap-3">
+              <div className="flex items-center gap-1.5">
+                <span>แสดง</span>
+                <strong className="text-slate-900">{Math.min(filteredLogs.length, (currentPage - 1) * pageSize + 1)}</strong>
+                <span>-</span>
+                <strong className="text-slate-900">{Math.min(filteredLogs.length, currentPage * pageSize)}</strong>
+                <span>จากทั้งหมด</span>
+                <strong className="text-indigo-700">{filteredLogs.length}</strong>
+                <span>รายการ</span>
+              </div>
+
+              {/* Page size selector */}
+              <div className="flex items-center gap-1 ml-2">
+                <span className="text-slate-400">หน้าละ:</span>
+                <select
+                  value={pageSize}
+                  onChange={(e) => {
+                    setPageSize(Number(e.target.value));
+                    setCurrentPage(1);
+                  }}
+                  className="bg-white border border-slate-200 rounded-lg px-2 py-1 text-xs font-semibold cursor-pointer"
+                >
+                  <option value={10}>10</option>
+                  <option value={20}>20</option>
+                  <option value={50}>50</option>
+                  <option value={100}>100</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setCurrentPage(1)}
+                disabled={currentPage === 1}
+                className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                title="หน้าแรกสุด"
+              >
+                <ChevronsLeft className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+                disabled={currentPage === 1}
+                className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                title="หน้าก่อนหน้า"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+
+              {/* Page Number Chips */}
+              {Array.from({ length: totalPages }, (_, i) => i + 1)
+                .filter(p => p === 1 || p === totalPages || Math.abs(p - currentPage) <= 2)
+                .map((p, idx, arr) => {
+                  const prevP = arr[idx - 1];
+                  return (
+                    <React.Fragment key={p}>
+                      {prevP && p - prevP > 1 && <span className="px-1 text-slate-400">...</span>}
+                      <button
+                        type="button"
+                        onClick={() => setCurrentPage(p)}
+                        className={`min-w-[32px] h-8 px-2.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                          currentPage === p
+                            ? 'bg-indigo-600 text-white shadow-xs'
+                            : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        {p}
+                      </button>
+                    </React.Fragment>
+                  );
+                })}
+
+              <button
+                type="button"
+                onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+                disabled={currentPage === totalPages}
+                className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                title="หน้าถัดไป"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setCurrentPage(totalPages)}
+                disabled={currentPage === totalPages}
+                className="p-1.5 rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                title="หน้าสุดท้าย"
+              >
+                <ChevronsRight className="h-4 w-4" />
+              </button>
+            </div>
           </div>
         )}
       </div>
