@@ -15,8 +15,10 @@ export default defineConfig(() => {
   const iconMaskable512DataUri = `data:image/png;base64,${readBase64('public/pwa-maskable-512x512.png')}`;
   const iconSvgDataUri = `data:image/svg+xml;base64,${readBase64('public/icon.svg')}`;
 
+  const icon32DataUri = `data:image/png;base64,${readBase64('public/favicon-32x32.png')}`;
+
   return {
-    base: '/',
+    base: './',
     plugins: [
       react(),
       tailwindcss(),
@@ -24,9 +26,10 @@ export default defineConfig(() => {
         name: 'inline-chrome-app-icons',
         transformIndexHtml(html) {
           return html
-            .replace('href="/pwa-512x512.png"', `href="${icon512DataUri}"`)
-            .replace('href="/pwa-192x192.png"', `href="${icon192DataUri}"`)
-            .replace('href="/icon.svg"', `href="${iconSvgDataUri}"`);
+            .replace('href="./pwa-512x512.png"', `href="${icon512DataUri}"`)
+            .replace('href="./pwa-192x192.png"', `href="${icon192DataUri}"`)
+            .replace('href="./favicon-32x32.png"', `href="${icon32DataUri}"`)
+            .replace('href="./icon.svg"', `href="${iconSvgDataUri}"`);
         },
       },
       VitePWA({
@@ -42,15 +45,15 @@ export default defineConfig(() => {
           'pwa-maskable-512x512.png',
         ],
         manifest: {
-          id: '/',
+          id: './',
           name: 'ระบบบริหารจัดการสโตร์หอพัก',
           short_name: 'สโตร์หอพัก',
           description: 'ระบบจัดการเบิก-นำเข้า-จ่ายสินค้า และแจ้งเตือนสต็อกขั้นต่ำ เชื่อมต่อ Google Sheets และ Google Drive',
           theme_color: '#4f46e5',
           background_color: '#f8fafc',
           display: 'standalone',
-          start_url: '/',
-          scope: '/',
+          start_url: './',
+          scope: './',
           lang: 'th',
           icons: [
             {
