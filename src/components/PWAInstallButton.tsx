@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Download, Share, X } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Download, Share, X, ExternalLink } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
 interface PWAInstallButtonProps {
@@ -13,6 +13,15 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
+  const [isInIframe, setIsInIframe] = useState(false);
+
+  useEffect(() => {
+    try {
+      setIsInIframe(window.self !== window.top);
+    } catch {
+      setIsInIframe(true);
+    }
+  }, []);
 
   if (isInstalled) {
     return null;
@@ -84,6 +93,23 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           </div>
         )}
       </>
+    );
+  }
+
+  if (isInIframe) {
+    return (
+      <a
+        href={window.location.href}
+        target="_blank"
+        rel="noopener noreferrer"
+        title="เปิดหน้าต่างเต็มใน Chrome เพื่อติดตั้งแอป (PWA)"
+        className={`flex items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 font-semibold hover:bg-indigo-100 transition-all cursor-pointer ${
+          compact ? 'p-2.5 text-xs' : 'w-full px-3.5 py-2.5 text-xs'
+        } ${className}`}
+      >
+        <ExternalLink className="h-4 w-4 shrink-0" />
+        {!compact && <span className="truncate">เปิดแท็บใหม่เพื่อติดตั้งแอป</span>}
+      </a>
     );
   }
 

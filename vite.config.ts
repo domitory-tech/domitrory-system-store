@@ -1,17 +1,37 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
+function readBase64(relPath: string) {
+  return fs.readFileSync(path.resolve(__dirname, relPath)).toString('base64');
+}
+
 export default defineConfig(() => {
+  const icon192DataUri = `data:image/png;base64,${readBase64('public/pwa-192x192.png')}`;
+  const icon512DataUri = `data:image/png;base64,${readBase64('public/pwa-512x512.png')}`;
+  const iconMaskable512DataUri = `data:image/png;base64,${readBase64('public/pwa-maskable-512x512.png')}`;
+  const iconSvgDataUri = `data:image/svg+xml;base64,${readBase64('public/icon.svg')}`;
+
   return {
-    base: './',
+    base: '/',
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'inline-chrome-app-icons',
+        transformIndexHtml(html) {
+          return html
+            .replace('href="/pwa-512x512.png"', `href="${icon512DataUri}"`)
+            .replace('href="/pwa-192x192.png"', `href="${icon192DataUri}"`)
+            .replace('href="/icon.svg"', `href="${iconSvgDataUri}"`);
+        },
+      },
       VitePWA({
         registerType: 'autoUpdate',
+        useCredentials: true,
         includeAssets: [
           'favicon.ico',
           'favicon-32x32.png',
@@ -34,19 +54,19 @@ export default defineConfig(() => {
           lang: 'th',
           icons: [
             {
-              src: '/pwa-192x192.png',
+              src: icon192DataUri,
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-512x512.png',
+              src: icon512DataUri,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-maskable-512x512.png',
+              src: iconMaskable512DataUri,
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
@@ -89,7 +109,6 @@ export default defineConfig(() => {
         },
         devOptions: {
           enabled: true,
-          type: 'module',
         },
       }),
     ],
