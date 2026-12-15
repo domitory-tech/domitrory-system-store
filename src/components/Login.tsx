@@ -6,6 +6,7 @@
 import React, { useState } from 'react';
 import { Warehouse, Lock, User as UserIcon, CheckCircle2, AlertCircle, Clock, ShieldCheck } from 'lucide-react';
 import { User } from '../types';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface LoginProps {
   onLoginSuccess: (user: User) => void;
@@ -130,6 +131,9 @@ export default function Login({ onLoginSuccess, users }: LoginProps) {
               )}
             </button>
           </form>
+          <div className="mt-4">
+            <PWAInstallButton />
+          </div>
         </div>
 
         {/* Footer Details */}

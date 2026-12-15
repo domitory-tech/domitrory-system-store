@@ -19,6 +19,8 @@ import Reports from './components/Reports';
 import Catalog from './components/Catalog';
 import ThresholdSettings from './components/ThresholdSettings';
 import FirebaseConfig from './components/FirebaseConfig';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import {
   initFirebaseConnection,
   seedInitialData,
@@ -766,7 +768,12 @@ export default function App() {
   };
 
   if (!currentUser) {
-    return <Login onLoginSuccess={handleLoginSuccess} users={users} />;
+    return (
+      <>
+        <Login onLoginSuccess={handleLoginSuccess} users={users} />
+        <OfflineIndicator />
+      </>
+    );
   }
 
   // Loading Screen for Firestore DB
@@ -884,8 +891,9 @@ export default function App() {
           })}
         </nav>
 
-        {/* Sidebar Logout Bar */}
-        <div className="p-3 border-t border-slate-200">
+        {/* Sidebar Install & Logout Bar */}
+        <div className="p-3 border-t border-slate-200 space-y-2">
+          <PWAInstallButton compact={isSidebarCollapsed} />
           <button
             id="btn-logout-sidebar"
             onClick={handleLogout}
@@ -916,6 +924,7 @@ export default function App() {
         </div>
 
         <div className="flex items-center gap-2">
+          <PWAInstallButton compact />
           {/* User Badge Avatar */}
           <div className="h-8 w-8 bg-indigo-50 border border-indigo-200 text-indigo-700 font-bold rounded-full flex items-center justify-center text-xs shrink-0">
             {currentUser.fullName.charAt(0)}
@@ -1005,8 +1014,9 @@ export default function App() {
               </nav>
             </div>
 
-            {/* Logout Footer */}
-            <div className="p-3 border-t border-slate-200 bg-slate-50">
+            {/* Install & Logout Footer */}
+            <div className="p-3 border-t border-slate-200 bg-slate-50 space-y-2">
+              <PWAInstallButton />
               <button
                 id="btn-logout-mobile-drawer"
                 onClick={() => {
@@ -1319,6 +1329,7 @@ export default function App() {
           </div>
         </div>
       )}
+      <OfflineIndicator />
     </div>
   );
 }
